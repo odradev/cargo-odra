@@ -15,6 +15,7 @@ use odra_casper_account_manager::{
     ValidationError,
     Warning,
 };
+use odra_casper_signing::{Inspection, Status};
 
 use crate::errors::Error;
 
@@ -234,6 +235,76 @@ pub fn confirm(
     }
 }
 
+/// Who signed a transaction, with what weight, and what it still needs.
+pub fn inspection(inspection: &Inspection) -> String {
+    let mut out = String::new();
+    writeln!(
+        out,
+        "Transaction {}",
+        super::multisig::hash_hex(&inspection.hash)
+    )
+    .unwrap();
+    writeln!(out, "Account     {}", hash(&inspection.account)).unwrap();
+    for signer in &inspection.signers {
+        let weight = signer
+            .weight
+            .map(|weight| format!("weight {weight}"))
+            .unwrap_or_else(|| "NOT AN ASSOCIATED KEY: the node will reject it".to_string());
+        writeln!(out, "Signed by   {}  {weight}", hash(&signer.account_hash)).unwrap();
+    }
+    if inspection.signers.is_empty() {
+        writeln!(out, "Signed by   nobody yet").unwrap();
+    }
+    writeln!(
+        out,
+        "Weight      {} of {} ({} threshold)",
+        inspection.weight,
+        inspection.threshold,
+        threshold_name(inspection.required)
+    )
+    .unwrap();
+    writeln!(out, "Expires     {}", inspection.expires).unwrap();
+    let status = match &inspection.status {
+        Status::Ready => "ready to send".to_string(),
+        Status::Pending { missing } => format!("{missing} more weight must sign"),
+        Status::ForeignSigner => {
+            "a signer is not an associated key: the node will reject it".to_string()
+        }
+        Status::Expired => "expired: the node no longer accepts it".to_string(),
+    };
+    writeln!(out, "Status      {status}").unwrap();
+    out
+}
+
+/// Asks a yes/no question. `--yes` answers it; without a terminal and without `--yes` the
+/// answer is no.
+pub fn ask(
+    question: &str,
+    yes: bool,
+    interactive: bool,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> Result<(), Error> {
+    if yes {
+        return Ok(());
+    }
+    if !interactive {
+        return Err(Error::AccountChangeNotConfirmed(
+            "no terminal to ask on; run with --yes".to_string(),
+        ));
+    }
+    write!(output, "{question} [y/N] ").map_err(Error::IO)?;
+    output.flush().map_err(Error::IO)?;
+    let mut answer = String::new();
+    input.read_line(&mut answer).map_err(Error::IO)?;
+    match answer.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => Err(Error::AccountChangeNotConfirmed(
+            "not confirmed".to_string(),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use odra_casper_account_manager::{plan, AccountChange};
@@ -376,5 +447,70 @@ mod tests {
         assert!(confirm(&warnings, false, true, &mut "\n".as_bytes(), &mut out).is_err());
         assert!(confirm(&warnings, false, true, &mut "n\n".as_bytes(), &mut out).is_err());
         assert!(String::from_utf8(out).unwrap().contains("[y/N]"));
+    }
+
+    #[test]
+    fn shows_who_signed_and_what_is_missing() {
+        use casper_types::{PublicKey, SecretKey, Timestamp, TransactionHash};
+        use odra_casper_signing::Signer;
+        let public_key = PublicKey::from(&SecretKey::ed25519_from_bytes([7; 32]).unwrap());
+        let mut shown = Inspection {
+            hash: TransactionHash::V1(casper_types::Digest::hash(b"tx").into()),
+            account: key(1),
+            chain_name: "casper-test".to_string(),
+            timestamp: Timestamp::from(0),
+            expires: Timestamp::from(7_200_000),
+            signers: vec![Signer {
+                public_key: public_key.clone(),
+                account_hash: key(2),
+                weight: Some(1),
+            }],
+            weight: 1,
+            required: ThresholdKind::KeyManagement,
+            threshold: 2,
+            status: Status::Pending { missing: 1 },
+        };
+        let text = inspection(&shown);
+        assert!(
+            text.contains(&format!("Signed by   {}  weight 1", hash(&key(2)))),
+            "{text}"
+        );
+        assert!(
+            text.contains("Weight      1 of 2 (key_management threshold)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Status      1 more weight must sign"),
+            "{text}"
+        );
+        shown.signers[0].weight = None;
+        shown.status = Status::ForeignSigner;
+        let text = inspection(&shown);
+        assert!(text.contains("NOT AN ASSOCIATED KEY"), "{text}");
+        assert!(text.contains("a signer is not an associated key"), "{text}");
+    }
+
+    #[test]
+    fn asks_and_takes_yes_for_an_answer() {
+        let mut out = Vec::new();
+        assert!(ask("Sign it?", false, true, &mut "y\n".as_bytes(), &mut out).is_ok());
+        assert_eq!(String::from_utf8(out).unwrap(), "Sign it? [y/N] ");
+        assert!(ask(
+            "Sign it?",
+            false,
+            true,
+            &mut "\n".as_bytes(),
+            &mut Vec::new()
+        )
+        .is_err());
+        assert!(ask(
+            "Sign it?",
+            false,
+            false,
+            &mut "y\n".as_bytes(),
+            &mut Vec::new()
+        )
+        .is_err());
+        assert!(ask("Sign it?", true, false, &mut "".as_bytes(), &mut Vec::new()).is_ok());
     }
 }

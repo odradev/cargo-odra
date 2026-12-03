@@ -101,7 +101,8 @@ them; deleting a wasm or schema file also forces its regeneration.
 * `list-templates` - lists available templates,
 * `clean` - removes temporary files (builders and wasm files),
 * `completions` - generates autocomplete script for given shell,
-* `account` - reads and changes a Casper account's associated keys and thresholds (see below).
+* `account` - reads and changes a Casper account's associated keys and thresholds (see below),
+* `tx` - signs, checks, merges and sends a transaction that several associated keys sign.
 
 To see exact syntax of each command, type `cargo odra command_name --help`.
 
@@ -150,11 +151,35 @@ the result:
   removing a key the account does not have;
 * it warns and asks `[y/N]` when you are about to remove your own key, when your key would no longer
   reach a threshold, when the total weight equals `key_management` (losing any key would lock key
-  management), or when your key does not reach the current `key_management` and the transaction
-  would fail. `--yes` answers for you; without a terminal and without `--yes` nothing is sent.
+  management). `--yes` answers for you; without a terminal and without `--yes` nothing is sent.
 
-Changing an account whose `key_management` threshold needs more than one key is not supported
-yet: these commands sign with a single key.
+### Changes that need several keys
+
+When your key alone does not reach the account's current `key_management` threshold, the change
+is not sent: it is signed by your key and handed to the other associated keys, with the longest
+TTL the node accepts (`transactions.max_ttl` of its chainspec, 2 hours on Casper 2.x).
+
+* By default it becomes an awaiting transaction on CSPR.cloud (needs `CSPR_CLOUD_AUTH_TOKEN` and a
+  CSPR.cloud plan with the awaiting transaction API). The command prints its hash and waits until
+  CSPR.cloud sends it, which it does once the signatures reach the threshold; `Ctrl+C` leaves it
+  pending.
+* With `--offline <dir>` the transaction is written to `<dir>/<hash>.json`, to pass around by any
+  means, and the command prints your signature as one `odra-sig:...` line.
+
+The other signers use `cargo odra tx`, outside any project, with their own key:
+
+```bash
+cargo odra tx sign <hash|file>      # shows the change and who signed, asks, adds your signature
+cargo odra tx status <hash|file>    # signers, weights, missing weight, expiry, execution
+cargo odra tx merge <file> <odra-sig...|signed file...> --output <file>   # offline
+cargo odra tx send <hash|file>      # sends it once the signatures are enough, waits
+```
+
+`tx sign` decodes what an account manager transaction changes from the transaction itself and
+shows it before and after, so you review what you sign, not a description you were sent. It
+refuses to sign with a key that is not an associated key of the account (the node would reject the
+transaction) and signs a file in place, printing the `odra-sig:...` line too. Every signature read
+from CSPR.cloud, a file or an `odra-sig` line is checked against the transaction's hash.
 
 ## Workspaces
 

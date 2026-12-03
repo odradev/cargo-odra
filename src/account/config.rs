@@ -112,6 +112,11 @@ impl Env {
         })
     }
 
+    /// The chain name.
+    pub fn chain_name(&self, overrides: &Overrides) -> Result<String, Error> {
+        self.required(ENV_CHAIN_NAME, "--chain-name", overrides.chain_name.clone())
+    }
+
     /// The secret key path, if one is configured.
     pub fn secret_key(&self, overrides: &Overrides) -> Option<PathBuf> {
         overrides

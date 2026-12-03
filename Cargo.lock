@@ -334,6 +334,7 @@ dependencies = [
  "glob",
  "jiff",
  "odra-casper-account-manager",
+ "odra-casper-signing",
  "prettycli",
  "regex",
  "rm_rf",
@@ -3121,10 +3122,21 @@ dependencies = [
 [[package]]
 name = "odra-casper-account-manager"
 version = "2.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16cfad6710cecf5c32d666688bea1af0ba0014fa87e39f62de37fd78de83399a"
+source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#6c47d0b3a037fefb47ea345931afa20e837e79e4"
 dependencies = [
  "casper-types",
+]
+
+[[package]]
+name = "odra-casper-signing"
+version = "2.11.0"
+source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#6c47d0b3a037fefb47ea345931afa20e837e79e4"
+dependencies = [
+ "casper-types",
+ "odra-casper-account-manager",
+ "serde_json",
+ "thiserror 1.0.69",
+ "ureq",
 ]
 
 [[package]]
@@ -3254,9 +3266,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs8"

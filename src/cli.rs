@@ -5,7 +5,7 @@ use std::{env, path::PathBuf, time::Duration};
 use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::{
-    account::{config::Overrides, key::KeyArg},
+    account::{config::Overrides, key::KeyArg, multisig::TxRef},
     actions::{
         account as account_action,
         build::BuildAction,
@@ -16,6 +16,7 @@ use crate::{
         list_templates::ListTemplatesAction,
         schema::SchemaAction,
         test::TestAction,
+        tx as tx_action,
     },
     cargo_toml::load_cargo_toml,
     consts,
@@ -76,6 +77,83 @@ pub enum OdraSubcommand {
     GenerateClient(GenerateClientCommand),
     /// Reads and changes a Casper account's associated keys and action thresholds (multisig).
     Account(Box<AccountCommand>),
+    /// Signs, checks, merges and sends a transaction that several associated keys sign.
+    Tx(Box<TxCommand>),
+}
+
+#[derive(clap::Args, Debug)]
+/// `cargo odra tx`
+pub struct TxCommand {
+    #[clap(subcommand)]
+    pub subcommand: TxSubcommand,
+}
+
+#[derive(Subcommand, Debug)]
+/// Subcommands of `cargo odra tx`, for the co-signers of a multisig account.
+///
+/// A transaction is a file (the offline flow, `--offline` of the account commands) or the hash
+/// of an awaiting transaction on CSPR.cloud (64 hex characters; needs CSPR_CLOUD_AUTH_TOKEN and
+/// the chain name). The node and the key come from the same variables and flags as `cargo odra
+/// account`. None of them needs an Odra project.
+pub enum TxSubcommand {
+    /// Shows what the transaction does and who signed it, asks, and adds your signature.
+    Sign(TxSignCommand),
+    /// Shows who signed the transaction, what is missing and whether it was executed.
+    Status(TxArgs),
+    /// Adds signatures (odra-sig lines or signed copies of the file) to a transaction file.
+    Merge(TxMergeCommand),
+    /// Sends a transaction whose signatures are enough and waits for its execution.
+    Send(TxSendCommand),
+}
+
+#[derive(clap::Args, Debug)]
+/// The transaction and where to read the account from.
+pub struct TxArgs {
+    /// A transaction file, or the hash of an awaiting transaction on CSPR.cloud.
+    #[clap(value_parser = parse_tx)]
+    pub transaction: TxRef,
+    #[clap(flatten)]
+    pub node: NodeArgs,
+    /// Chain name (overrides ODRA_CASPER_LIVENET_CHAIN_NAME); picks the CSPR.cloud API.
+    #[clap(long)]
+    pub chain_name: Option<String>,
+}
+
+#[derive(clap::Args, Debug)]
+/// `cargo odra tx sign`
+pub struct TxSignCommand {
+    #[clap(flatten)]
+    pub tx: TxArgs,
+    /// Sign without asking.
+    #[clap(long, short)]
+    pub yes: bool,
+}
+
+#[derive(clap::Args, Debug)]
+/// `cargo odra tx merge`
+pub struct TxMergeCommand {
+    /// The transaction file.
+    pub file: PathBuf,
+    /// odra-sig:... lines, or files of the same transaction signed by others.
+    #[clap(required = true)]
+    pub signatures: Vec<String>,
+    /// Where to write the transaction with every signature.
+    #[clap(long, short)]
+    pub output: PathBuf,
+}
+
+#[derive(clap::Args, Debug)]
+/// `cargo odra tx send`
+pub struct TxSendCommand {
+    #[clap(flatten)]
+    pub tx: TxArgs,
+    /// Seconds to wait for the execution result.
+    #[clap(long, default_value = "300")]
+    pub timeout: u64,
+}
+
+fn parse_tx(input: &str) -> Result<TxRef, String> {
+    input.parse()
 }
 
 #[derive(clap::Args, Debug)]
@@ -146,9 +224,15 @@ pub struct ChangeArgs {
     /// Send without asking about the warnings. Errors still stop the command.
     #[clap(long, short)]
     pub yes: bool,
-    /// Seconds to wait for the execution result.
+    /// Seconds to wait for the execution result. A transaction that waits for other signatures
+    /// is waited for until it expires.
     #[clap(long, default_value = "300")]
     pub timeout: u64,
+    /// When your key alone does not reach the account's key_management threshold: write the
+    /// transaction file to this directory for the other signers, instead of creating an
+    /// awaiting transaction on CSPR.cloud (which needs CSPR_CLOUD_AUTH_TOKEN).
+    #[clap(long)]
+    pub offline: Option<PathBuf>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -262,8 +346,28 @@ fn account_change(
             gas: args.gas,
             yes: args.yes,
             timeout: Duration::from_secs(args.timeout),
+            offline: args.offline,
         },
     )
+}
+
+fn run_tx(command: TxCommand) -> Result<(), Error> {
+    match command.subcommand {
+        TxSubcommand::Sign(cmd) => tx_action::sign(
+            cmd.tx.transaction,
+            &cmd.tx.node.overrides(cmd.tx.chain_name),
+            cmd.yes,
+        ),
+        TxSubcommand::Status(cmd) => {
+            tx_action::status(cmd.transaction, &cmd.node.overrides(cmd.chain_name))
+        }
+        TxSubcommand::Merge(cmd) => tx_action::merge(&cmd.file, &cmd.signatures, &cmd.output),
+        TxSubcommand::Send(cmd) => tx_action::send(
+            cmd.tx.transaction,
+            &cmd.tx.node.overrides(cmd.tx.chain_name),
+            Duration::from_secs(cmd.timeout),
+        ),
+    }
 }
 
 fn run_account(command: AccountCommand) -> Result<(), Error> {
@@ -477,6 +581,9 @@ pub fn make_action() {
         OdraSubcommand::Account(account) => {
             run_account(*account).unwrap_or_else(|error| error.print_and_die());
         }
+        OdraSubcommand::Tx(tx) => {
+            run_tx(*tx).unwrap_or_else(|error| error.print_and_die());
+        }
         OdraSubcommand::GenerateClient(_generate_client) => {
             let mut project = Project::detect(current_dir);
             GenerateClientAction::new(&mut project)
@@ -563,5 +670,47 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("<key>:<weight>"), "{error}");
+    }
+
+    fn tx(args: &[&str]) -> Result<TxSubcommand, clap::Error> {
+        let mut argv = vec!["cargo", "odra", "tx"];
+        argv.extend_from_slice(args);
+        let Cargo::Odra(odra) = Cargo::try_parse_from(argv)?;
+        match odra.subcommand {
+            OdraSubcommand::Tx(tx) => Ok(tx.subcommand),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn parses_the_tx_commands() {
+        match tx(&["sign", HASH, "--yes", "--secret-key", "k.pem"]).unwrap() {
+            TxSubcommand::Sign(cmd) => {
+                assert!(cmd.yes);
+                assert!(matches!(cmd.tx.transaction, TxRef::Hash(_)));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            tx(&["status", HASH]).unwrap(),
+            TxSubcommand::Status(_)
+        ));
+        match tx(&["merge", "tx.json", "odra-sig:a", "b.json", "-o", "out.json"]).unwrap() {
+            TxSubcommand::Merge(cmd) => {
+                assert_eq!(cmd.signatures, ["odra-sig:a", "b.json"]);
+                assert_eq!(cmd.output, PathBuf::from("out.json"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // merge needs at least one signature and --output; a transaction is a file or a hash.
+        assert!(tx(&["merge", "tx.json", "-o", "out.json"]).is_err());
+        assert!(tx(&["merge", "tx.json", "odra-sig:a"]).is_err());
+        assert!(tx(&["send", "not-a-hash"]).is_err());
+        match account(&["set-thresholds", "-d", "2", "--offline", "txs"]).unwrap() {
+            AccountSubcommand::SetThresholds(cmd) => {
+                assert_eq!(cmd.change.offline, Some(PathBuf::from("txs")))
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

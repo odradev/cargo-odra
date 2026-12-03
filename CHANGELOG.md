@@ -14,6 +14,24 @@ Changelog for `cargo-odra`.
   Before sending, the change is shown before and after and checked: a threshold above the total
   weight or `deployment` above `key_management` stop the command, removing your own key or losing
   the weight to sign asks for confirmation (`--yes` answers it).
+- `cargo odra account` on an account whose `key_management` threshold needs more than your key
+  (#123): the change is signed by your key and handed to the other associated keys instead of
+  being sent, as an awaiting transaction on CSPR.cloud (`CSPR_CLOUD_AUTH_TOKEN`; the command waits
+  until CSPR.cloud sends it) or, with `--offline <dir>`, as a transaction file plus your
+  `odra-sig:` line. Its TTL is the node's `transactions.max_ttl`.
+- `cargo odra tx sign | status | merge | send` for the other signers (#123), outside any project:
+  `sign` shows the change decoded from the transaction itself and who signed it, refuses a key
+  that is not an associated key, asks, and adds the signature on CSPR.cloud or to the file;
+  `status` shows the signers, the missing weight, the expiry and the execution; `merge` adds
+  `odra-sig:` lines or signed copies of a file; `send` sends a transaction whose signatures are
+  enough and waits for its execution.
+
+### Changed
+- `odra-casper-account-manager` and the new `odra-casper-signing` come from Odra's
+  `release/2.12.0` branch (git) until Odra 2.12.0 is on crates.io; `deny.toml` allows that git
+  source for now.
+- `deny.toml` ignores RUSTSEC-2026-0620 (curve25519-dalek 4 through casper-types' ed25519-dalek 2,
+  as Odra does), and the lock takes pin-project-lite 0.2.19 (0.2.17 was yanked).
 
 ## [0.2.1]
 

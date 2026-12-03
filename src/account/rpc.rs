@@ -3,8 +3,12 @@
 //! The request and result shapes follow casper-client 5.0.0 (`lib/rpcs/v2_0_0`), which Odra
 //! uses; the values themselves are casper-types' own serde forms.
 
+use std::str::FromStr;
+
 use casper_types::{
     account::{Account, AccountHash},
+    ChainspecRawBytes,
+    TimeDiff,
     Transaction,
     TransactionHash,
     U512,
@@ -19,6 +23,7 @@ const GET_ACCOUNT_METHOD: &str = "state_get_account_info";
 const QUERY_BALANCE_METHOD: &str = "query_balance";
 const PUT_TRANSACTION_METHOD: &str = "account_put_transaction";
 const GET_TRANSACTION_METHOD: &str = "info_get_transaction";
+const GET_CHAINSPEC_METHOD: &str = "info_get_chainspec";
 
 /// Sends JSON-RPC requests to a node.
 pub struct RpcClient {
@@ -84,6 +89,12 @@ impl RpcClient {
         field(PUT_TRANSACTION_METHOD, &result, "transaction_hash")
     }
 
+    /// The longest TTL the node accepts: `transactions.max_ttl` of its chainspec.
+    pub fn max_ttl(&self) -> Result<TimeDiff, Error> {
+        let result = self.call(GET_CHAINSPEC_METHOD, json!([]))?;
+        max_ttl_of(&result)
+    }
+
     /// The outcome of a transaction, or `None` while it has not been executed.
     pub fn execution_result(&self, hash: TransactionHash) -> Result<Option<Execution>, Error> {
         let result = self.call(
@@ -92,6 +103,29 @@ impl RpcClient {
         )?;
         execution_result_of(&result)
     }
+}
+
+/// `transactions.max_ttl` from an `info_get_chainspec` result.
+fn max_ttl_of(result: &Value) -> Result<TimeDiff, Error> {
+    let raw: ChainspecRawBytes = field(GET_CHAINSPEC_METHOD, result, "chainspec_bytes")?;
+    let chainspec: toml::Table = std::str::from_utf8(raw.chainspec_bytes())
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| Error::Rpc(format!("{GET_CHAINSPEC_METHOD}: the chainspec is not TOML")))?;
+    let max_ttl = chainspec
+        .get("transactions")
+        .and_then(|transactions| transactions.get("max_ttl"))
+        .and_then(|max_ttl| max_ttl.as_str())
+        .ok_or_else(|| {
+            Error::Rpc(format!(
+                "{GET_CHAINSPEC_METHOD}: no transactions.max_ttl in the chainspec"
+            ))
+        })?;
+    TimeDiff::from_str(max_ttl).map_err(|error| {
+        Error::Rpc(format!(
+            "{GET_CHAINSPEC_METHOD}: transactions.max_ttl '{max_ttl}': {error}"
+        ))
+    })
 }
 
 fn request_body(method: &str, params: Value) -> Value {
@@ -324,5 +358,16 @@ mod tests {
             &json!({ "execution_info": { "execution_result": { "Version9": {} } } })
         )
         .is_err());
+    }
+
+    #[test]
+    fn reads_max_ttl_from_the_chainspec() {
+        let raw = |toml: &str| {
+            json!({ "api_version": "2.0.0", "chainspec_bytes": ChainspecRawBytes::new(
+                casper_types::bytesrepr::Bytes::from(toml.as_bytes().to_vec()), None, None) })
+        };
+        let result = raw("[core]\nera_duration = '2 hours'\n[transactions]\nmax_ttl = '2 hours'\n");
+        assert_eq!(max_ttl_of(&result).unwrap(), TimeDiff::from_seconds(7200));
+        assert!(max_ttl_of(&raw("[core]\n")).is_err());
     }
 }
