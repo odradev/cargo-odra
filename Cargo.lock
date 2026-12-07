@@ -3122,7 +3122,7 @@ dependencies = [
 [[package]]
 name = "odra-casper-account-manager"
 version = "2.11.0"
-source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#501cec2f4c0e3aace49865979cec8f529c25ed07"
+source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#b256efea25d5b6a684b4332e1362e88963ef9ffa"
 dependencies = [
  "casper-types",
 ]
@@ -3130,7 +3130,7 @@ dependencies = [
 [[package]]
 name = "odra-casper-signing"
 version = "2.11.0"
-source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#501cec2f4c0e3aace49865979cec8f529c25ed07"
+source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#b256efea25d5b6a684b4332e1362e88963ef9ffa"
 dependencies = [
  "casper-types",
  "odra-casper-account-manager",
