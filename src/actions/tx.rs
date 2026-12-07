@@ -66,8 +66,13 @@ fn load(tx: &TxRef, env: &Env, overrides: &Overrides) -> Result<(Transaction, So
 }
 
 /// What the transaction does to its account (for an account manager transaction) and who
-/// signed it.
-fn describe(transaction: &Transaction, state: &AccountState, own_keys: &BTreeSet<AccountHash>) {
+/// signed it. `status` replaces the signing status, for a transaction the node has executed.
+fn describe(
+    transaction: &Transaction,
+    state: &AccountState,
+    own_keys: &BTreeSet<AccountHash>,
+    status: Option<String>,
+) {
     let account = initiator_account(transaction);
     println!("Account {}", account.to_formatted_string());
     match decode_account_change(transaction) {
@@ -80,10 +85,25 @@ fn describe(transaction: &Transaction, state: &AccountState, own_keys: &BTreeSet
         },
         None => println!("Not an account manager transaction: it does not change the keys."),
     }
-    print!(
-        "{}",
-        render::inspection(&inspect(transaction, state, Timestamp::now()))
-    );
+    let inspection = inspect(transaction, state, Timestamp::now());
+    match status {
+        Some(status) => print!("{}", render::inspection_with_status(&inspection, &status)),
+        None => print!("{}", render::inspection(&inspection)),
+    }
+}
+
+/// Warns when CSPR.cloud will send a transaction before its signatures reach the threshold it
+/// needs (see [`multisig::cspr_cloud_sends_early`]).
+fn warn_cspr_cloud_sends_early(transaction: &Transaction, state: &AccountState) {
+    let threshold = inspect(transaction, state, Timestamp::now()).threshold;
+    if let Some(reason) = multisig::cspr_cloud_sends_early(state, threshold) {
+        log::warn(format!(
+            "CSPR.cloud cannot collect these signatures: {reason}. The approval that brings the \
+             weight to {} without reaching {threshold} is refused; its creator should build it \
+             again with --offline <dir>.",
+            state.deployment
+        ));
+    }
 }
 
 /// `cargo odra tx sign`: shows the transaction, asks, and adds the signature of the configured
@@ -101,11 +121,14 @@ pub fn sign(tx: TxRef, overrides: &Overrides, yes: bool) -> Result<(), Error> {
     let account = initiator_account(&transaction);
     let state = account_state(&client.account(account)?);
     let own_keys: BTreeSet<_> = [signer].into_iter().collect();
-    describe(&transaction, &state, &own_keys);
+    describe(&transaction, &state, &own_keys, None);
+    if let Source::Cloud(_) = &source {
+        warn_cspr_cloud_sends_early(&transaction, &state);
+    }
 
     if multisig::signing(&state, &signer, 0) == Signing::NotAssociated {
-        return Err(Error::Transaction(format!(
-            "your key {} is not an associated key of account {}: its signature would make the \
+        return Err(Error::NotAssociatedKey(format!(
+            "Your key {} is not an associated key of account {}: its signature would make the \
              node reject the transaction. Not signed.",
             signer.to_formatted_string(),
             account.to_formatted_string()
@@ -119,6 +142,20 @@ pub fn sign(tx: TxRef, overrides: &Overrides, yes: bool) -> Result<(), Error> {
     if transaction.signers().contains(&signer) {
         log::info("Your key has signed this transaction already.");
         return Ok(());
+    }
+    if let Source::Cloud(_) = &source {
+        let threshold = inspect(&transaction, &state, Timestamp::now()).threshold;
+        let mut signers = transaction.signers();
+        signers.insert(signer);
+        let after = state.weight_of(&signers);
+        if multisig::approval_sends_early(&state, threshold, after) {
+            return Err(Error::CsprCloudSendsEarly(format!(
+                "with your signature the weight would be {after}: it reaches the account's \
+                 deployment threshold ({}), so CSPR.cloud would send the transaction, but not \
+                 the {threshold} it needs, so it would fail with the payment charged. Not signed",
+                state.deployment
+            )));
+        }
     }
     render::ask(
         "Sign this transaction?",
@@ -164,17 +201,26 @@ pub fn sign(tx: TxRef, overrides: &Overrides, yes: bool) -> Result<(), Error> {
 pub fn status(tx: TxRef, overrides: &Overrides) -> Result<(), Error> {
     let env = Env::load();
     let client = RpcClient::new(env.network(overrides)?);
-    let (transaction, _) = load(&tx, &env, overrides)?;
+    let (transaction, source) = load(&tx, &env, overrides)?;
     let account = initiator_account(&transaction);
     let state = account_state(&client.account(account)?);
-    describe(&transaction, &state, &BTreeSet::new());
-    match client.execution_result(transaction.hash()) {
-        Ok(Some(result)) => match result.error_message {
-            None => println!("Executed"),
-            Some(message) => println!("Failed      {}", render::execution_error(&message)),
-        },
-        Ok(None) | Err(Error::Rpc(_)) => println!("Not executed (the node does not have it yet)"),
+    // The node first: once it executed the transaction, the signing status no longer matters
+    // and "ready to send" would invite sending it again.
+    let executed = match client.execution_result(transaction.hash()) {
+        Ok(Some(result)) => Some(match result.error_message {
+            None => "executed".to_string(),
+            Some(message) => format!("failed: {}", render::execution_error(&message)),
+        }),
+        Ok(None) | Err(Error::Rpc(_)) => None,
         Err(error) => return Err(error),
+    };
+    let pending = executed.is_none();
+    describe(&transaction, &state, &BTreeSet::new(), executed);
+    if pending {
+        println!("Not executed (the node does not have it yet)");
+        if let Source::Cloud(_) = &source {
+            warn_cspr_cloud_sends_early(&transaction, &state);
+        }
     }
     Ok(())
 }
@@ -223,8 +269,8 @@ pub fn send(tx: TxRef, overrides: &Overrides, timeout: Duration) -> Result<(), E
     let inspection = inspect(&transaction, &state, Timestamp::now());
     print!("{}", render::inspection(&inspection));
     if inspection.status != Status::Ready {
-        return Err(Error::Transaction(
-            "not sent: the signatures are not enough yet (see Status above)".to_string(),
+        return Err(Error::SignaturesNotEnough(
+            "Not sent: the signatures are not enough yet (see Status above).".to_string(),
         ));
     }
     let hash = transaction.hash();

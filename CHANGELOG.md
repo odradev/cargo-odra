@@ -18,20 +18,27 @@ Changelog for `cargo-odra`.
   (#123): the change is signed by your key and handed to the other associated keys instead of
   being sent, as an awaiting transaction on CSPR.cloud (`CSPR_CLOUD_AUTH_TOKEN`; the command waits
   until CSPR.cloud sends it) or, with `--offline <dir>`, as a transaction file plus your
-  `odra-sig:` line. Its TTL is the node's `transactions.max_ttl`.
+  `odra-sig:` line. Its TTL is the node's `transactions.max_ttl`. CSPR.cloud sends a transaction
+  once its signatures reach the `deployment` threshold, so it is used only when `key_management`
+  equals `deployment`; otherwise the command stops and asks for `--offline` (exit code 58).
 - `cargo odra tx sign | status | merge | send` for the other signers (#123), outside any project:
   `sign` shows the change decoded from the transaction itself and who signed it, refuses a key
-  that is not an associated key, asks, and adds the signature on CSPR.cloud or to the file;
-  `status` shows the signers, the missing weight, the expiry and the execution; `merge` adds
-  `odra-sig:` lines or signed copies of a file; `send` sends a transaction whose signatures are
-  enough and waits for its execution.
+  that is not an associated key (exit code 56), asks, and adds the signature on CSPR.cloud or to
+  the file; on CSPR.cloud it refuses a signature that would reach `deployment` but not the
+  threshold the transaction needs (58). `status` asks the node first and shows the signers, the
+  missing weight, the expiry, or how the node executed it; `merge` adds `odra-sig:` lines or
+  signed copies of a file; `send` sends a transaction whose signatures are enough (57 when they
+  are not) and waits for its execution.
 
 ### Changed
 - `odra-casper-account-manager` and the new `odra-casper-signing` come from Odra's
   `release/2.12.0` branch (git) until Odra 2.12.0 is on crates.io; `deny.toml` allows that git
   source for now.
+- `rust-version = "1.96"`: `cargo install --locked` already needed it (`cargo-util-schemas` 0.14,
+  `kstring` 2.0.4).
 - `deny.toml` ignores RUSTSEC-2026-0620 (curve25519-dalek 4 through casper-types' ed25519-dalek 2,
-  as Odra does), and the lock takes pin-project-lite 0.2.19 (0.2.17 was yanked).
+  as Odra does), and the lock takes pin-project-lite 0.2.19 (0.2.17 was yanked) and serde_json
+  1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 
 ## [0.2.1]
 

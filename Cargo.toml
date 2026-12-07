@@ -12,6 +12,8 @@ categories = ["wasm", "development-tools::cargo-plugins"]
 name = "cargo-odra"
 version = "0.2.1"
 edition = "2021"
+# cargo-util-schemas 0.14 and kstring 2.0.4 in Cargo.lock need it (`cargo install --locked`).
+rust-version = "1.96"
 
 [dependencies]
 clap = { version = "4.6", features = ["derive", "cargo", "env"] }

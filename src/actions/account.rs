@@ -115,9 +115,9 @@ pub fn change(change: AccountChange, options: ChangeOptions) -> Result<(), Error
     // A change needs the current key_management weight, which is at least deployment.
     let signing = match multisig::signing(&state, &signer, state.key_management) {
         Signing::NotAssociated => {
-            return Err(Error::InvalidAccountChange(format!(
-                "{} is not an associated key of the account, so its signature would make the \
-                 node reject the transaction",
+            return Err(Error::NotAssociatedKey(format!(
+                "The change cannot be applied: {} is not an associated key of the account, so \
+                 its signature would make the node reject the transaction.",
                 signer.to_formatted_string()
             )))
         }
@@ -126,21 +126,33 @@ pub fn change(change: AccountChange, options: ChangeOptions) -> Result<(), Error
 
     println!("Account {}", account_hash.to_formatted_string());
     print!("{}", render::diff(&plan.before, &plan.after, &own_keys));
+    let with_others = matches!(signing, Signing::WithOthers { .. });
+    if with_others && options.offline.is_none() {
+        if let Some(reason) = multisig::cspr_cloud_sends_early(&state, state.key_management) {
+            return Err(Error::CsprCloudSendsEarly(format!(
+                "{reason}. Nothing was sent: run the command again with --offline <dir> and pass \
+                 the transaction file to the other signers"
+            )));
+        }
+    }
     // Below key_management the other keys sign it through the transport: no need to warn.
     let warnings: Vec<Warning> = plan
         .warnings
         .iter()
-        .filter(|warning| {
-            !(matches!(signing, Signing::WithOthers { .. })
-                && matches!(warning, Warning::NeedsMoreSignatures { .. }))
-        })
+        .filter(|warning| !(with_others && matches!(warning, Warning::NeedsMoreSignatures { .. })))
         .cloned()
         .collect();
     for warning in &warnings {
         log::warn(render::warning(warning));
     }
+    let action = match (with_others, &options.offline) {
+        (true, Some(_)) => "write the transaction file",
+        (true, None) => "create the awaiting transaction on CSPR.cloud",
+        (false, _) => "send the transaction",
+    };
     render::confirm(
         &warnings,
+        action,
         options.yes,
         io::stdin().is_terminal(),
         &mut io::stdin().lock(),
@@ -217,9 +229,11 @@ pub fn change(change: AccountChange, options: ChangeOptions) -> Result<(), Error
                 .map_err(|error| Error::Transaction(error.to_string()))?;
             log::info(format!(
                 "Created awaiting transaction {hash_hex} on CSPR.cloud. The other signers run \
-                 `cargo odra tx sign {hash_hex}`; CSPR.cloud sends it once their weight is \
-                 enough. Waiting for its execution (Ctrl+C leaves it pending; `cargo odra tx \
-                 status {hash_hex}` checks it later)..."
+                 `cargo odra tx sign {hash_hex}`; CSPR.cloud sends it once their weight \
+                 reaches the deployment threshold ({}, equal to key_management here). Waiting \
+                 for its execution (Ctrl+C leaves it pending; `cargo odra tx status {hash_hex}` \
+                 checks it later)...",
+                state.deployment
             ));
             let wait = Duration::from_millis(ttl.millis()).max(options.timeout);
             (hash, wait_for(&client, hash, wait, true)?)

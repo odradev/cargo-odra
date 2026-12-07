@@ -221,7 +221,9 @@ pub struct ChangeArgs {
     /// of gas; the node charges part of an unused limit too, so keep it close.
     #[clap(long, default_value = "2.5")]
     pub gas: String,
-    /// Send without asking about the warnings. Errors still stop the command.
+    /// Go on without asking about the warnings: send the transaction, create the awaiting
+    /// transaction on CSPR.cloud or, with --offline, write the transaction file. Errors still
+    /// stop the command.
     #[clap(long, short)]
     pub yes: bool,
     /// Seconds to wait for the execution result. A transaction that waits for other signatures

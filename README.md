@@ -48,6 +48,8 @@ Use `cargo` to install `cargo-odra`:
 $ cargo install cargo-odra --locked
 ```
 
+It needs Rust 1.96 or newer: some locked dependencies (`cargo-util-schemas`, `kstring`) require it.
+
 ## Usage
 
 To create a new project use `init` or `new` command:
@@ -161,10 +163,14 @@ TTL the node accepts (`transactions.max_ttl` of its chainspec, 2 hours on Casper
 
 * By default it becomes an awaiting transaction on CSPR.cloud (needs `CSPR_CLOUD_AUTH_TOKEN` and a
   CSPR.cloud plan with the awaiting transaction API). The command prints its hash and waits until
-  CSPR.cloud sends it, which it does once the signatures reach the threshold; `Ctrl+C` leaves it
-  pending.
+  CSPR.cloud sends it; `Ctrl+C` leaves it pending. CSPR.cloud sends a transaction as soon as its
+  signatures reach the account's **`deployment`** threshold, not `key_management`, so this path
+  is taken only when the two thresholds are equal. On an account with `deployment` below
+  `key_management` the command stops before creating anything (the transaction would be sent with
+  too few signatures and fail, the payment charged): use `--offline`.
 * With `--offline <dir>` the transaction is written to `<dir>/<hash>.json`, to pass around by any
-  means, and the command prints your signature as one `odra-sig:...` line.
+  means, and the command prints your signature as one `odra-sig:...` line. This works for any
+  thresholds.
 
 The other signers use `cargo odra tx`, outside any project, with their own key:
 
@@ -178,8 +184,15 @@ cargo odra tx send <hash|file>      # sends it once the signatures are enough, w
 `tx sign` decodes what an account manager transaction changes from the transaction itself and
 shows it before and after, so you review what you sign, not a description you were sent. It
 refuses to sign with a key that is not an associated key of the account (the node would reject the
-transaction) and signs a file in place, printing the `odra-sig:...` line too. Every signature read
-from CSPR.cloud, a file or an `odra-sig` line is checked against the transaction's hash.
+transaction) and signs a file in place, printing the `odra-sig:...` line too. On CSPR.cloud it
+refuses a signature that would bring the weight to `deployment` (CSPR.cloud sends it then) without
+reaching the threshold the transaction needs. Every signature read from CSPR.cloud, a file or an
+`odra-sig` line is checked against the transaction's hash. `tx status` asks the node first: an
+executed transaction shows `executed` or `failed: ...` as its status.
+
+Exit codes of the multisig commands: 56 the key is not an associated key of the account, 57 the
+signatures are not enough yet (`tx send`), 58 CSPR.cloud would send the transaction with too few
+signatures.
 
 ## Workspaces
 

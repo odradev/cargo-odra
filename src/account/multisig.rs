@@ -45,6 +45,35 @@ pub fn signing(state: &AccountState, signer: &AccountHash, threshold: u8) -> Sig
     }
 }
 
+/// Why CSPR.cloud cannot collect the signatures of a transaction of an account in `state` that
+/// needs `threshold`, or `None` when it can.
+///
+/// CSPR.cloud sends an awaiting transaction to the network as soon as its approvals reach the
+/// account's `deployment` threshold: that is what the node needs to accept it. It cannot know
+/// that the session changes keys or thresholds and needs `key_management` to execute. When the
+/// threshold is above `deployment`, the transaction is sent once the signatures reach
+/// `deployment` (at creation, or when a co-signer adds an approval) and fails, the payment
+/// charged. So an account change goes through CSPR.cloud only when
+/// `key_management == deployment`.
+pub fn cspr_cloud_sends_early(state: &AccountState, threshold: u8) -> Option<String> {
+    (threshold > state.deployment).then(|| {
+        format!(
+            "it sends a transaction as soon as its signatures reach the account's deployment \
+             threshold ({}), and this one needs {threshold}: the node would execute it with too \
+             few signatures and it would fail, the payment charged",
+            state.deployment
+        )
+    })
+}
+
+/// Whether an approval that brings the signers' weight to `after` makes CSPR.cloud send a
+/// transaction that needs `threshold` before it can execute: `after` reaches `deployment`
+/// but not `threshold`. Below `deployment` CSPR.cloud keeps waiting; at `threshold` the
+/// transaction is complete.
+pub fn approval_sends_early(state: &AccountState, threshold: u8, after: u8) -> bool {
+    after >= state.deployment && after < threshold
+}
+
 /// A transaction named on the command line: a file of the offline flow, or the hash of an
 /// awaiting transaction on CSPR.cloud (`<hex>` for a TransactionV1, `deploy-<hex>` for a
 /// legacy Deploy).
@@ -163,6 +192,90 @@ mod tests {
             signing(&state, &key(9), state.key_management),
             Signing::NotAssociated
         );
+    }
+
+    #[test]
+    fn cspr_cloud_takes_an_account_change_only_when_key_management_equals_deployment() {
+        let state = state();
+        assert!(cspr_cloud_sends_early(&state, state.deployment).is_none());
+        assert!(cspr_cloud_sends_early(&state, state.key_management)
+            .unwrap()
+            .contains("deployment threshold (2), and this one needs 3"));
+        let equal = AccountState {
+            key_management: 2,
+            ..state
+        };
+        assert!(cspr_cloud_sends_early(&equal, equal.key_management).is_none());
+    }
+
+    /// CSPR.cloud as a model: it sends the transaction once the approvals reach `deployment`.
+    /// For every account of three keys with weights 1..=3 and every valid pair of thresholds,
+    /// every creator below `key_management` and every order of the co-signers, the rules of
+    /// `account` (no CSPR.cloud when `cspr_cloud_sends_early`) and of `tx sign` (no approval
+    /// that `approval_sends_early`) never let it send an account change with less weight than
+    /// `key_management`.
+    #[test]
+    fn cspr_cloud_never_sends_an_account_change_with_too_few_signatures() {
+        let orders = [[1, 2], [2, 1]];
+        let mut completed = 0;
+        let mut refused_at_creation = 0;
+        for w0 in 1..=3u8 {
+            for w1 in 1..=3u8 {
+                for w2 in 1..=3u8 {
+                    let weights = [w0, w1, w2];
+                    let total = w0 + w1 + w2;
+                    for deployment in 1..=total {
+                        for key_management in deployment..=total {
+                            let state = AccountState {
+                                associated_keys: BTreeMap::from([
+                                    (key(0), w0),
+                                    (key(1), w1),
+                                    (key(2), w2),
+                                ]),
+                                deployment,
+                                key_management,
+                            };
+                            for creator in 0..3 {
+                                let Signing::WithOthers { .. } =
+                                    signing(&state, &key(creator as u8), key_management)
+                                else {
+                                    continue;
+                                };
+                                if cspr_cloud_sends_early(&state, key_management).is_some() {
+                                    refused_at_creation += 1;
+                                    continue;
+                                }
+                                // Created with the creator's approval: CSPR.cloud must not
+                                // send it yet.
+                                let weight = weights[creator];
+                                assert!(weight < deployment, "{state:?} sent at creation");
+                                for order in orders {
+                                    let mut weight_now = weight;
+                                    for other in order {
+                                        let cosigner = (creator + other) % 3;
+                                        let after = weight_now + weights[cosigner];
+                                        if approval_sends_early(&state, key_management, after) {
+                                            continue;
+                                        }
+                                        weight_now = after;
+                                        if weight_now >= deployment {
+                                            assert!(
+                                                weight_now >= key_management,
+                                                "{state:?} sent with {weight_now}"
+                                            );
+                                            completed += 1;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Both paths are exercised.
+        assert!(completed > 0 && refused_at_creation > 0);
     }
 
     #[test]
