@@ -3122,7 +3122,7 @@ dependencies = [
 [[package]]
 name = "odra-casper-account-manager"
 version = "2.11.0"
-source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#6c47d0b3a037fefb47ea345931afa20e837e79e4"
+source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#501cec2f4c0e3aace49865979cec8f529c25ed07"
 dependencies = [
  "casper-types",
 ]
@@ -3130,7 +3130,7 @@ dependencies = [
 [[package]]
 name = "odra-casper-signing"
 version = "2.11.0"
-source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#6c47d0b3a037fefb47ea345931afa20e837e79e4"
+source = "git+https://github.com/odradev/odra?branch=release%2F2.12.0#501cec2f4c0e3aace49865979cec8f529c25ed07"
 dependencies = [
  "casper-types",
  "odra-casper-account-manager",
@@ -3928,10 +3928,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
  "indexmap",
  "itoa",
  "memchr",
@@ -4181,7 +4182,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
