@@ -15,6 +15,7 @@ use odra_casper_account_manager::{
     ValidationError,
     Warning,
 };
+use odra_casper_signing::{Inspection, Status};
 
 use crate::errors::Error;
 
@@ -204,10 +205,12 @@ pub fn execution_error(message: &str) -> String {
     }
 }
 
-/// Asks to go on after warnings. `--yes` answers for the person; without a terminal and without
-/// `--yes` the change is refused.
+/// Asks to go on with `action` (`send the transaction`, `write the transaction file`, ...)
+/// after warnings. `--yes` answers for the person; without a terminal and without `--yes` the
+/// change is refused.
 pub fn confirm(
     warnings: &[Warning],
+    action: &str,
     yes: bool,
     interactive: bool,
     input: &mut impl BufRead,
@@ -217,12 +220,90 @@ pub fn confirm(
         return Ok(());
     }
     if !interactive {
+        return Err(Error::AccountChangeNotConfirmed(format!(
+            "there are warnings and no terminal to confirm them; run with --yes to {action} anyway"
+        )));
+    }
+    let mut question = action.to_string();
+    if let Some(first) = question.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    write!(output, "{question} anyway? [y/N] ").map_err(Error::IO)?;
+    output.flush().map_err(Error::IO)?;
+    let mut answer = String::new();
+    input.read_line(&mut answer).map_err(Error::IO)?;
+    match answer.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => Err(Error::AccountChangeNotConfirmed(
+            "not confirmed".to_string(),
+        )),
+    }
+}
+
+/// Who signed a transaction, with what weight, and what it still needs.
+pub fn inspection(inspection: &Inspection) -> String {
+    let status = match &inspection.status {
+        Status::Ready => "ready to send".to_string(),
+        Status::Pending { missing } => format!("{missing} more weight must sign"),
+        Status::ForeignSigner => {
+            "a signer is not an associated key: the node will reject it".to_string()
+        }
+        Status::Expired => "expired: the node no longer accepts it".to_string(),
+    };
+    inspection_with_status(inspection, &status)
+}
+
+/// [`inspection`] with another status line, such as how the node executed it.
+pub fn inspection_with_status(inspection: &Inspection, status: &str) -> String {
+    let mut out = String::new();
+    writeln!(
+        out,
+        "Transaction {}",
+        super::multisig::hash_hex(&inspection.hash)
+    )
+    .unwrap();
+    writeln!(out, "Account     {}", hash(&inspection.account)).unwrap();
+    for signer in &inspection.signers {
+        let weight = signer
+            .weight
+            .map(|weight| format!("weight {weight}"))
+            .unwrap_or_else(|| "NOT AN ASSOCIATED KEY: the node will reject it".to_string());
+        writeln!(out, "Signed by   {}  {weight}", hash(&signer.account_hash)).unwrap();
+    }
+    if inspection.signers.is_empty() {
+        writeln!(out, "Signed by   nobody yet").unwrap();
+    }
+    writeln!(
+        out,
+        "Weight      {} of {} ({} threshold)",
+        inspection.weight,
+        inspection.threshold,
+        threshold_name(inspection.required)
+    )
+    .unwrap();
+    writeln!(out, "Expires     {}", inspection.expires).unwrap();
+    writeln!(out, "Status      {status}").unwrap();
+    out
+}
+
+/// Asks a yes/no question. `--yes` answers it; without a terminal and without `--yes` the
+/// answer is no.
+pub fn ask(
+    question: &str,
+    yes: bool,
+    interactive: bool,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> Result<(), Error> {
+    if yes {
+        return Ok(());
+    }
+    if !interactive {
         return Err(Error::AccountChangeNotConfirmed(
-            "there are warnings and no terminal to confirm them; run with --yes to send anyway"
-                .to_string(),
+            "no terminal to ask on; run with --yes".to_string(),
         ));
     }
-    write!(output, "Send the transaction anyway? [y/N] ").map_err(Error::IO)?;
+    write!(output, "{question} [y/N] ").map_err(Error::IO)?;
     output.flush().map_err(Error::IO)?;
     let mut answer = String::new();
     input.read_line(&mut answer).map_err(Error::IO)?;
@@ -365,16 +446,146 @@ mod tests {
     #[test]
     fn asks_before_sending_with_warnings() {
         let warnings = [Warning::OwnKeyRemoved(key(1))];
+        let send = "send the transaction";
         let mut out = Vec::new();
-        assert!(confirm(&[], false, false, &mut "".as_bytes(), &mut out).is_ok());
-        assert!(confirm(&warnings, true, false, &mut "".as_bytes(), &mut out).is_ok());
+        assert!(confirm(&[], send, false, false, &mut "".as_bytes(), &mut out).is_ok());
+        assert!(confirm(&warnings, send, true, false, &mut "".as_bytes(), &mut out).is_ok());
+        let refused = confirm(
+            &warnings,
+            send,
+            false,
+            false,
+            &mut "y\n".as_bytes(),
+            &mut out,
+        )
+        .unwrap_err();
+        assert!(refused
+            .to_string()
+            .contains("--yes to send the transaction"));
+        assert!(confirm(
+            &warnings,
+            send,
+            false,
+            true,
+            &mut "y\n".as_bytes(),
+            &mut out
+        )
+        .is_ok());
+        assert!(confirm(
+            &warnings,
+            send,
+            false,
+            true,
+            &mut "Yes\n".as_bytes(),
+            &mut out
+        )
+        .is_ok());
+        assert!(confirm(&warnings, send, false, true, &mut "\n".as_bytes(), &mut out).is_err());
+        assert!(confirm(
+            &warnings,
+            send,
+            false,
+            true,
+            &mut "n\n".as_bytes(),
+            &mut out
+        )
+        .is_err());
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .contains("Send the transaction anyway? [y/N]"));
+    }
+
+    #[test]
+    fn says_what_yes_does_with_offline() {
+        let warnings = [Warning::OwnKeyRemoved(key(1))];
+        let write = "write the transaction file";
+        let mut out = Vec::new();
         let refused =
-            confirm(&warnings, false, false, &mut "y\n".as_bytes(), &mut out).unwrap_err();
-        assert!(refused.to_string().contains("--yes"));
-        assert!(confirm(&warnings, false, true, &mut "y\n".as_bytes(), &mut out).is_ok());
-        assert!(confirm(&warnings, false, true, &mut "Yes\n".as_bytes(), &mut out).is_ok());
-        assert!(confirm(&warnings, false, true, &mut "\n".as_bytes(), &mut out).is_err());
-        assert!(confirm(&warnings, false, true, &mut "n\n".as_bytes(), &mut out).is_err());
-        assert!(String::from_utf8(out).unwrap().contains("[y/N]"));
+            confirm(&warnings, write, false, false, &mut "".as_bytes(), &mut out).unwrap_err();
+        assert!(refused
+            .to_string()
+            .contains("--yes to write the transaction file anyway"));
+        assert!(confirm(
+            &warnings,
+            write,
+            false,
+            true,
+            &mut "y\n".as_bytes(),
+            &mut out
+        )
+        .is_ok());
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .contains("Write the transaction file anyway? [y/N]"));
+    }
+
+    #[test]
+    fn shows_who_signed_and_what_is_missing() {
+        use casper_types::{PublicKey, SecretKey, Timestamp, TransactionHash};
+        use odra_casper_signing::Signer;
+        let public_key = PublicKey::from(&SecretKey::ed25519_from_bytes([7; 32]).unwrap());
+        let mut shown = Inspection {
+            hash: TransactionHash::V1(casper_types::Digest::hash(b"tx").into()),
+            account: key(1),
+            chain_name: "casper-test".to_string(),
+            timestamp: Timestamp::from(0),
+            expires: Timestamp::from(7_200_000),
+            signers: vec![Signer {
+                public_key: public_key.clone(),
+                account_hash: key(2),
+                weight: Some(1),
+            }],
+            weight: 1,
+            required: ThresholdKind::KeyManagement,
+            threshold: 2,
+            status: Status::Pending { missing: 1 },
+        };
+        let text = inspection(&shown);
+        assert!(
+            text.contains(&format!("Signed by   {}  weight 1", hash(&key(2)))),
+            "{text}"
+        );
+        assert!(
+            text.contains("Weight      1 of 2 (key_management threshold)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Status      1 more weight must sign"),
+            "{text}"
+        );
+        shown.signers[0].weight = None;
+        shown.status = Status::ForeignSigner;
+        let text = inspection(&shown);
+        assert!(text.contains("NOT AN ASSOCIATED KEY"), "{text}");
+        assert!(text.contains("a signer is not an associated key"), "{text}");
+        // An executed transaction shows how it ended, never "ready to send".
+        shown.status = Status::Ready;
+        let text = inspection_with_status(&shown, "executed");
+        assert!(text.contains("Status      executed"), "{text}");
+        assert!(!text.contains("ready to send"), "{text}");
+    }
+
+    #[test]
+    fn asks_and_takes_yes_for_an_answer() {
+        let mut out = Vec::new();
+        assert!(ask("Sign it?", false, true, &mut "y\n".as_bytes(), &mut out).is_ok());
+        assert_eq!(String::from_utf8(out).unwrap(), "Sign it? [y/N] ");
+        assert!(ask(
+            "Sign it?",
+            false,
+            true,
+            &mut "\n".as_bytes(),
+            &mut Vec::new()
+        )
+        .is_err());
+        assert!(ask(
+            "Sign it?",
+            false,
+            false,
+            &mut "y\n".as_bytes(),
+            &mut Vec::new()
+        )
+        .is_err());
+        assert!(ask("Sign it?", true, false, &mut "".as_bytes(), &mut Vec::new()).is_ok());
     }
 }

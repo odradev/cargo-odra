@@ -8,5 +8,6 @@ pub mod generate;
 pub mod init;
 pub mod schema;
 pub mod test;
+pub mod tx;
 
 pub mod list_templates;

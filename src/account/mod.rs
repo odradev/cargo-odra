@@ -3,6 +3,7 @@
 
 pub mod config;
 pub mod key;
+pub mod multisig;
 pub mod render;
 pub mod rpc;
 pub mod transaction;

@@ -164,6 +164,15 @@ pub enum Error {
 
     #[error("No result yet: {0}.")]
     AccountTransactionTimeout(String),
+
+    #[error("{0}")]
+    NotAssociatedKey(String),
+
+    #[error("{0}")]
+    SignaturesNotEnough(String),
+
+    #[error("CSPR.cloud cannot collect these signatures: {0}.")]
+    CsprCloudSendsEarly(String),
 }
 
 impl Error {
@@ -222,6 +231,9 @@ impl Error {
             Error::Transaction(_) => 53,
             Error::AccountTransactionFailed(_) => 54,
             Error::AccountTransactionTimeout(_) => 55,
+            Error::NotAssociatedKey(_) => 56,
+            Error::SignaturesNotEnough(_) => 57,
+            Error::CsprCloudSendsEarly(_) => 58,
         }
     }
 
