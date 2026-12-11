@@ -2,7 +2,7 @@
 
 Changelog for `cargo-odra`.
 
-## [Unreleased]
+## [0.2.2] - 2026-12-11
 
 ### Added
 - `cargo odra account`: reads and changes a Casper account's associated keys, their weights and
@@ -39,7 +39,7 @@ Changelog for `cargo-odra`.
   as Odra does), and the lock takes pin-project-lite 0.2.19 (0.2.17 was yanked) and serde_json
   1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 
-## [0.2.1]
+## [0.2.1] - 2026-11-27
 
 ### Added
 - `cargo odra build` and `cargo odra test -b casper` build several contracts at the same time

@@ -10,7 +10,7 @@ description = "A cargo utility that helps to create, manage and test your smart 
 keywords = ["wasm", "webassembly", "blockchain"]
 categories = ["wasm", "development-tools::cargo-plugins"]
 name = "cargo-odra"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 # cargo-util-schemas 0.14 and kstring 2.0.4 in Cargo.lock need it (`cargo install --locked`).
 rust-version = "1.96"
