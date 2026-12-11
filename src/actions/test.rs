@@ -8,6 +8,7 @@ pub struct TestAction<'a> {
     backend: Option<String>,
     passthrough_args: Vec<String>,
     skip_build: bool,
+    skip_schema: bool,
     jobs: Option<usize>,
     filters: TestFilters,
 }
@@ -15,11 +16,13 @@ pub struct TestAction<'a> {
 /// TestAction implementation.
 impl<'a> TestAction<'a> {
     /// Creates a TestAction struct.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         project: &Project,
         backend: Option<String>,
         passthrough_args: Vec<String>,
         skip_build: bool,
+        skip_schema: bool,
         tests: Vec<String>,
         filter: Option<String>,
         jobs: Option<usize>,
@@ -29,6 +32,7 @@ impl<'a> TestAction<'a> {
             backend,
             passthrough_args,
             skip_build,
+            skip_schema,
             jobs,
             project,
             filters,
@@ -84,9 +88,12 @@ impl TestAction<'_> {
         cargo_test_tail(&self.passthrough_args)
     }
 
-    /// Build *.wasm files before testing.
+    /// Build *.wasm files before testing, as `cargo odra build` does: the schema files first
+    /// (unless `--skip-schema`), so the wasm under test embeds its schema like the one that is
+    /// deployed, and Odra's build script has no missing schema to warn about. A schema that is
+    /// up to date is not generated again.
     fn build_wasm_files(&self) {
-        BuildAction::new(self.project, None, true, self.jobs).build();
+        BuildAction::new(self.project, None, self.skip_schema, self.jobs).build();
         log::info("Building finished.")
     }
 }
