@@ -2,7 +2,7 @@
 
 Changelog for `cargo-odra`.
 
-## [Unreleased]
+## [0.2.2] - 2026-12-11
 
 ### Added
 - `cargo odra account`: reads and changes a Casper account's associated keys, their weights and
@@ -31,16 +31,15 @@ Changelog for `cargo-odra`.
   are not) and waits for its execution.
 
 ### Changed
-- `odra-casper-account-manager` and the new `odra-casper-signing` come from Odra's
-  `release/2.12.0` branch (git) until Odra 2.12.0 is on crates.io; `deny.toml` allows that git
-  source for now.
+- `odra-casper-account-manager` and the new `odra-casper-signing` 2.12 from crates.io (Odra
+  2.12.0, #125).
 - `rust-version = "1.96"`: `cargo install --locked` already needed it (`cargo-util-schemas` 0.14,
   `kstring` 2.0.4).
 - `deny.toml` ignores RUSTSEC-2026-0620 (curve25519-dalek 4 through casper-types' ed25519-dalek 2,
   as Odra does), and the lock takes pin-project-lite 0.2.19 (0.2.17 was yanked) and serde_json
   1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 
-## [0.2.1]
+## [0.2.1] - 2026-11-27
 
 ### Added
 - `cargo odra build` and `cargo odra test -b casper` build several contracts at the same time

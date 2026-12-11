@@ -10,7 +10,7 @@ description = "A cargo utility that helps to create, manage and test your smart 
 keywords = ["wasm", "webassembly", "blockchain"]
 categories = ["wasm", "development-tools::cargo-plugins"]
 name = "cargo-odra"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 # cargo-util-schemas 0.14 and kstring 2.0.4 in Cargo.lock need it (`cargo install --locked`).
 rust-version = "1.96"
@@ -37,11 +37,8 @@ casper-types = { version = "6.1", features = ["std-fs-io"] }
 dotenvy = "0.15"
 # The account manager wasm and its checks (odradev/odra#724), and the multisig signing core with
 # its CSPR.cloud transport (odradev/odra#725, #726).
-# TEMPORARY: odra-casper-signing is not on crates.io before Odra 2.12.0, so both come from the
-# same git branch (one copy of the account manager types). Switch back to crates.io versions and
-# drop `allow-git` in deny.toml once 2.12.0 is released.
-odra-casper-account-manager = { git = "https://github.com/odradev/odra", branch = "release/2.12.0", version = "2.11" }
-odra-casper-signing = { git = "https://github.com/odradev/odra", branch = "release/2.12.0", version = "2.11", features = ["cspr-cloud"] }
+odra-casper-account-manager = "2.12"
+odra-casper-signing = { version = "2.12", features = ["cspr-cloud"] }
 
 [[bin]]
 name = "cargo-odra"

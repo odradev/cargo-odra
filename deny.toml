@@ -56,6 +56,3 @@ wildcards = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# TEMPORARY: odra-casper-signing and odra-casper-account-manager come from Odra's
-# release/2.12.0 branch until 2.12.0 is on crates.io (see Cargo.toml).
-allow-git = ["https://github.com/odradev/odra"]
