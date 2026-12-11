@@ -98,7 +98,7 @@ them; deleting a wasm or schema file also forces its regeneration.
 * `new` - creates a new project in a new folder,
 * `init` - creates a new project in an existing, empty folder,
 * `build` - builds the contracts, generates schema and wasm files (use `--skip-schema` to skip schema generation),
-* `test` - runs tests (with `-b casper`, builds the wasm files first),
+* `test` - runs tests (with `-b casper`, generates the schema and builds the wasm files first; `--skip-schema` skips the schema),
 * `generate` - generates sample contract,
 * `list-templates` - lists available templates,
 * `clean` - removes temporary files (builders and wasm files),

@@ -86,10 +86,13 @@ impl InitAction {
         let project_name = init_command.name.to_lowercase();
         rename_file(project_path, &project_name).unwrap_or_else(|err| err.print_and_die());
 
-        let mut cargo_toml_path = current_dir;
+        let mut project_root = current_dir;
         if !init {
-            cargo_toml_path.push(project_name);
+            project_root.push(project_name);
         }
+        Self::reset_initial_branch(&project_root, &Self::default_branch());
+
+        let mut cargo_toml_path = project_root;
         cargo_toml_path.push("_Cargo.toml");
 
         Self::replace_package_placeholder(
@@ -182,6 +185,53 @@ impl InitAction {
         }
     }
 
+    /// cargo-generate starts the repository of a new project on the branch of the template it
+    /// cloned, so a project made from Odra 2.12.0 was on `release/2.12.0` and its first commit
+    /// went there. Moves the unborn `HEAD` of a repository cargo-generate has just created to
+    /// `branch`. A repository that already has a commit on its branch is left alone, and so is
+    /// an enclosing repository, which cargo-generate reuses instead of creating one.
+    fn reset_initial_branch(project_root: &Path, branch: &str) {
+        let git_dir = project_root.join(".git");
+        let head = git_dir.join("HEAD");
+        let Ok(content) = std::fs::read_to_string(&head) else {
+            return;
+        };
+        let Some(current) = content.trim().strip_prefix("ref: refs/heads/") else {
+            return;
+        };
+        if current == branch || Self::branch_has_commits(&git_dir, current) {
+            return;
+        }
+        if let Err(err) = std::fs::write(&head, format!("ref: refs/heads/{branch}\n")) {
+            log::warn(format!(
+                "Could not move the new repository from branch {current} to {branch}: {err}"
+            ));
+        }
+    }
+
+    fn branch_has_commits(git_dir: &Path, branch: &str) -> bool {
+        git_dir.join("refs/heads").join(branch).exists()
+            || std::fs::read_to_string(git_dir.join("packed-refs")).is_ok_and(|packed| {
+                packed
+                    .lines()
+                    .any(|line| line.ends_with(&format!(" refs/heads/{branch}")))
+            })
+    }
+
+    /// The branch `git init` starts on: `init.defaultBranch` of the user's git configuration,
+    /// or `main` when it is not set or git is not installed.
+    fn default_branch() -> String {
+        std::process::Command::new("git")
+            .args(["config", "--get", "init.defaultBranch"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .map(|branch| branch.trim().to_string())
+            .filter(|branch| !branch.is_empty())
+            .unwrap_or_else(|| "main".to_string())
+    }
+
     fn replace_package_placeholder(
         init: bool,
         odra_location: &OdraLocation,
@@ -268,6 +318,51 @@ edition = "2021"
             fs::read_to_string(parent.join("Cargo.toml")).unwrap(),
             PARENT_WORKSPACE
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_new_repository_starts_on_the_default_branch_not_the_templates() {
+        let root =
+            std::env::temp_dir().join(format!("cargo-odra-branch-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let git_dir = root.join(".git");
+        fs::create_dir_all(git_dir.join("refs/heads")).unwrap();
+        let head = git_dir.join("HEAD");
+
+        // As cargo-generate leaves it after cloning the template from `release/2.12.0`.
+        fs::write(&head, "ref: refs/heads/release/2.12.0\n").unwrap();
+        InitAction::reset_initial_branch(&root, "main");
+        assert_eq!(fs::read_to_string(&head).unwrap(), "ref: refs/heads/main\n");
+
+        // A branch that already has a commit is not moved.
+        fs::write(&head, "ref: refs/heads/release/2.12.0\n").unwrap();
+        fs::create_dir_all(git_dir.join("refs/heads/release")).unwrap();
+        fs::write(git_dir.join("refs/heads/release/2.12.0"), "0".repeat(40)).unwrap();
+        InitAction::reset_initial_branch(&root, "main");
+        assert_eq!(
+            fs::read_to_string(&head).unwrap(),
+            "ref: refs/heads/release/2.12.0\n"
+        );
+
+        // Nor one with a commit in packed-refs.
+        fs::remove_file(git_dir.join("refs/heads/release/2.12.0")).unwrap();
+        fs::write(
+            git_dir.join("packed-refs"),
+            format!("{} refs/heads/release/2.12.0\n", "0".repeat(40)),
+        )
+        .unwrap();
+        InitAction::reset_initial_branch(&root, "main");
+        assert_eq!(
+            fs::read_to_string(&head).unwrap(),
+            "ref: refs/heads/release/2.12.0\n"
+        );
+
+        // No repository of its own (an enclosing one was reused): nothing to do.
+        let _ = fs::remove_dir_all(&git_dir);
+        InitAction::reset_initial_branch(&root, "main");
+        assert!(!head.exists());
 
         let _ = fs::remove_dir_all(&root);
     }

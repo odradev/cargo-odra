@@ -460,6 +460,10 @@ pub struct TestCommand {
     /// Skip building wasm files.
     #[clap(value_parser, long, short, default_value = "false")]
     pub skip_build: bool,
+    /// Skip generating schema files before building wasm files for a backend; the wasm is then
+    /// built without an embedded schema.
+    #[clap(value_parser, long, default_value = "false")]
+    pub skip_schema: bool,
     /// Test only the specified test target.
     #[clap(value_parser, long, short)]
     pub test: Vec<String>,
@@ -534,6 +538,7 @@ pub fn make_action() {
                 test.backend,
                 test.args,
                 test.skip_build,
+                test.skip_schema,
                 test.test,
                 test.filter,
                 test.jobs,

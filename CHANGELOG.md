@@ -2,6 +2,19 @@
 
 Changelog for `cargo-odra`.
 
+## [Unreleased]
+
+### Changed
+- `cargo odra test -b casper` generates the schema files before building the wasm files, as
+  `cargo odra build` does, so the wasm under test embeds its schema like the deployed one and
+  Odra 2.12's build script no longer warns that the schema is missing. A schema that is up to
+  date is not generated again; `--skip-schema` builds the wasm files only, as before.
+
+### Fixed
+- `cargo odra new` started the new project's git repository on the branch of the template it
+  was generated from (`release/2.12.0`), so the first commit landed there. The repository now
+  starts on the user's `init.defaultBranch`, or `main` when it is not set.
+
 ## [0.2.2] - 2026-12-11
 
 ### Added
