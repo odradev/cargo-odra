@@ -54,11 +54,18 @@ Changelog for `cargo-odra`.
   215 KB and its deploy from 267.5 to 178 CSPR in the Casper test VM; some contracts barely shrink.
   The first build after the update builds every contract again, as the passes are part of the
   wasm fingerprint.
+- `cargo odra test -b casper` generates the schema files before building the wasm files, as
+  `cargo odra build` does, so the wasm under test embeds its schema like the deployed one and
+  Odra 2.12's build script no longer warns that the schema is missing. A schema that is up to
+  date is not generated again; `--skip-schema` builds the wasm files only, as before.
 
 ### Fixed
 - `cargo odra init` renamed the current directory to the project name after generating the
   project, so unless the directory already had that name it failed (`No such file or directory`
   with the directory moved, or `Directory not empty`). It now leaves the directory where it is.
+- `cargo odra new` started the new project's git repository on the branch of the template it
+  was generated from (`release/2.12.0`), so the first commit landed there. The repository now
+  starts on the user's `init.defaultBranch`, or `main` when it is not set.
 
 
 ## [0.2.2] - 2026-12-11
