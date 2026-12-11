@@ -142,8 +142,10 @@ cargo odra account configure --set-key <key>:1 --remove-key <key> --deployment 2
   signing key is one of its associated keys.
 * Every change is one transaction running the account manager session code of
   `odra-casper-account-manager`, which applies it in an order that never breaks a threshold on the
-  way, so one key can set up a 2-of-2 account at once. `--gas` sets the payment limit in CSPR
-  (2.5 by default; a change consumed 0.17 to 0.5 CSPR on a local Casper 2.0 network).
+  way, so one key can set up a 2-of-2 account at once. `--gas` sets the payment limit in CSPR,
+  2.5 by default. On a local Casper 2.0 network (NCTL) a change consumed 0.17 to 0.5 CSPR, but a
+  `configure` once needed more than 2.5 (out of gas, exit code 54): raise `--gas` then. Testnet
+  charges the whole limit, not only the gas consumed, so a higher limit costs more there.
 
 Before sending, the command reads the account, shows it before and after the change, and checks
 the result:

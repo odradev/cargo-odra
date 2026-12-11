@@ -31,9 +31,8 @@ Changelog for `cargo-odra`.
   are not) and waits for its execution.
 
 ### Changed
-- `odra-casper-account-manager` and the new `odra-casper-signing` come from Odra's
-  `release/2.12.0` branch (git) until Odra 2.12.0 is on crates.io; `deny.toml` allows that git
-  source for now.
+- `odra-casper-account-manager` and the new `odra-casper-signing` 2.12 from crates.io (Odra
+  2.12.0, #125).
 - `rust-version = "1.96"`: `cargo install --locked` already needed it (`cargo-util-schemas` 0.14,
   `kstring` 2.0.4).
 - `deny.toml` ignores RUSTSEC-2026-0620 (curve25519-dalek 4 through casper-types' ed25519-dalek 2,
