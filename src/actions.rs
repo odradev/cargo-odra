@@ -5,6 +5,7 @@ pub mod build;
 pub mod clean;
 pub mod cli;
 pub mod client;
+pub mod doctor;
 pub mod generate;
 pub mod init;
 pub mod nctl;

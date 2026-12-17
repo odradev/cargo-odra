@@ -113,6 +113,8 @@ them; deleting a wasm or schema file also forces its regeneration.
   contracts' schemas (`<dir>/public/schemas/`). Needs `wasm-pack`.
 * `nctl up` / `nctl down` - starts and stops a local Casper network (NCTL in Docker); `up` waits for
   the first block and writes the project's `.node-keys/` and `nctl.env` (`--cors` for a web page).
+* `doctor` - checks every tool Odra needs (in a project, the toolchain it pins and its wasm target)
+  and prints the install command for what is missing.
 
 To see exact syntax of each command, type `cargo odra command_name --help`.
 
