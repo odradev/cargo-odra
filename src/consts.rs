@@ -24,8 +24,13 @@ pub const ODRA_TEMPLATE_GH_REPO: &str = "https://github.com/odradev/odra.git";
 /// Template raw repository path.
 pub const ODRA_TEMPLATE_GH_RAW_REPO: &str = "https://raw.githubusercontent.com/odradev/odra";
 
+/// The crates.io sparse index entry of the `odra` crate: one JSON line per published version.
+/// A static file behind a CDN, with no token and no rate limit. The primary way to learn the
+/// latest version: a GitHub release can come days after the crates are published.
+pub const ODRA_CRATES_IO_INDEX: &str = "https://index.crates.io/od/ra/odra";
+
 /// Redirects to the tag page of the latest Odra release. Unlike the REST API below it is
-/// not rate limited, so it is the primary way to learn the latest version.
+/// not rate limited, so it is the fallback when crates.io cannot be reached.
 pub const ODRA_LATEST_RELEASE_URL: &str = "https://github.com/odradev/odra/releases/latest";
 
 /// REST API endpoint for the latest Odra release. Unauthenticated calls share a limit of

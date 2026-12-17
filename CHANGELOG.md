@@ -16,6 +16,21 @@ Changelog for `cargo-odra`.
   templates that come with Cucumber scenarios. A template with this placeholder needs this
   version: an older cargo-odra leaves it as a comment and the scenarios do not compile.
 
+### Changed
+- `cargo odra new` and `init` without `-s` start the project on the newest `odra` on crates.io that
+  is neither yanked nor a pre-release, read from the sparse index (no token, no rate limit), and
+  fall back to the latest GitHub release only when crates.io cannot be reached (#129). The GitHub
+  release can come days after the crates, and a project generated then started on the previous Odra.
+- `cargo odra init` accepts a directory that holds only hidden directories, such as `.git` or the
+  `.claude` folder Claude Code creates for project settings (#129). An existing repository is kept
+  (`init` never created one). Any file, hidden or not, still stops it, since the template would
+  skip a file that is already there, and the error now names what is in the way.
+
+### Fixed
+- `cargo odra init` renamed the current directory to the project name after generating the
+  project, so unless the directory already had that name it failed (`No such file or directory`
+  with the directory moved, or `Directory not empty`). It now leaves the directory where it is.
+
 ## [0.2.2] - 2026-12-11
 
 ### Added

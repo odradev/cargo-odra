@@ -95,8 +95,9 @@ them; deleting a wasm or schema file also forces its regeneration.
 
 ## Commands
 
-* `new` - creates a new project in a new folder,
-* `init` - creates a new project in an existing, empty folder,
+* `new` - creates a new project in a new folder (without `-s`, on the newest `odra` on crates.io),
+* `init` - creates a new project in an existing folder that is empty or holds only hidden folders
+  such as `.git` or `.claude`,
 * `build` - builds the contracts, generates schema and wasm files (use `--skip-schema` to skip schema generation),
 * `test` - runs tests (with `-b casper`, builds the wasm files first),
 * `generate` - generates sample contract,
