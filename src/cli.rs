@@ -15,6 +15,7 @@ use crate::{
         generate::GenerateAction,
         init::InitAction,
         list_templates::ListTemplatesAction,
+        nctl,
         schema::SchemaAction,
         test::TestAction,
         tx as tx_action,
@@ -79,6 +80,9 @@ pub enum OdraSubcommand {
     /// Runs the project's command line tool (the binary built from cli.rs) with the given
     /// arguments, from the project root: `cargo odra cli --livenet-env nctl contract Shop buy ...`.
     Cli(CliCommand),
+    /// Starts and stops a local Casper network (NCTL in Docker) and writes the project's keys and
+    /// `nctl.env` for it.
+    Nctl(NctlCommand),
     /// Reads and changes a Casper account's associated keys and action thresholds (multisig).
     Account(Box<AccountCommand>),
     /// Signs, checks, merges and sends a transaction that several associated keys sign.
@@ -512,6 +516,31 @@ pub struct CliCommand {
 }
 
 #[derive(clap::Args, Debug)]
+/// `cargo odra nctl`
+pub struct NctlCommand {
+    #[clap(subcommand)]
+    pub subcommand: NctlSubcommand,
+}
+
+#[derive(Subcommand, Debug)]
+/// Subcommands of `cargo odra nctl`.
+pub enum NctlSubcommand {
+    /// Starts NCTL (makesoftware/casper-nctl:v203 as `mynctl`) unless it runs, waits for its first
+    /// block, writes the keys of its users 1 and 2 to .node-keys/ and, if missing, nctl.env, which
+    /// `cargo odra cli --livenet-env nctl` uses.
+    Up {
+        /// Also lets a web page from another origin (a dev server) call node 1's RPC.
+        #[clap(long)]
+        cors: bool,
+        /// Seconds to wait for the first block (and for the RPC after `--cors`).
+        #[clap(long, default_value_t = 120)]
+        timeout: u64,
+    },
+    /// Stops NCTL (the container is removed: the next `up` starts a new network).
+    Down,
+}
+
+#[derive(clap::Args, Debug)]
 /// `cargo odra clean`
 pub struct CleanCommand;
 
@@ -604,6 +633,17 @@ pub fn make_action() {
         }
         OdraSubcommand::Tx(tx) => {
             run_tx(*tx).unwrap_or_else(|error| error.print_and_die());
+        }
+        OdraSubcommand::Nctl(nctl_command) => {
+            let result = match nctl_command.subcommand {
+                NctlSubcommand::Up { cors, timeout } => nctl::up(
+                    &Project::detect(current_dir).project_root,
+                    cors,
+                    Duration::from_secs(timeout),
+                ),
+                NctlSubcommand::Down => nctl::down(),
+            };
+            result.unwrap_or_else(|error| error.print_and_die());
         }
         OdraSubcommand::Cli(cli) => {
             let project = Project::detect(current_dir);

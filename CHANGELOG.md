@@ -23,6 +23,13 @@ Changelog for `cargo-odra`.
   format the client's `Contracts.fromPath` loads, and copies the contracts' schemas to
   `<dir>/public/schemas/<Contract>.json`; no deployed contracts is an error (exit code 61), and a
   contracts file it cannot read another (62).
+- `cargo odra nctl up` / `down`: a local Casper network for the project (#131). `up` starts
+  `makesoftware/casper-nctl:v203` as `mynctl` (ports 11101, 14101, 18101, 25101) unless it runs,
+  waits for its first block (the RPC answers about 20 s earlier, and a transaction sent then
+  fails), writes the keys of users 1 and 2 to `.node-keys/secret_key.pem` and `secret_key_1.pem`,
+  writes `nctl.env` unless there is one, and adds `.node-keys/` and `nctl.env` to `.gitignore` when
+  it does not cover them. `--cors` lets a web page from another origin call node 1's RPC. `down`
+  stops the container. Needs Docker; errors exit with code 61.
 
 ### Changed
 - `cargo odra new` and `init` without `-s` start the project on the newest `odra` on crates.io that
