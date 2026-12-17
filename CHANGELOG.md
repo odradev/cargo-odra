@@ -2,6 +2,16 @@
 
 Changelog for `cargo-odra`.
 
+## [Unreleased]
+
+### Added
+- `cargo odra cli [args]`: runs the project's command line tool, the binary built from `cli.rs`
+  (`<project>_cli`, or the `cli` member of a workspace project), from the project root with the
+  arguments as they are, and exits with its exit code (#128). No name to look up; `--` is
+  optional. With Odra 2.13 its `--livenet-env <name>` and `--secret-key <file>` choose the network
+  file and the signing key, so a call as a second account needs no variables in front of it.
+  No such binary, or more than one, is an error naming the binaries found (exit codes 59, 60).
+
 ## [0.2.2] - 2026-12-11
 
 ### Added

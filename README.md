@@ -104,9 +104,25 @@ them; deleting a wasm or schema file also forces its regeneration.
 * `clean` - removes temporary files (builders and wasm files),
 * `completions` - generates autocomplete script for given shell,
 * `account` - reads and changes a Casper account's associated keys and thresholds (see below),
-* `tx` - signs, checks, merges and sends a transaction that several associated keys sign.
+* `tx` - signs, checks, merges and sends a transaction that several associated keys sign,
+* `cli` - runs the project's command line tool (the binary built from `cli.rs`) from the project root.
 
 To see exact syntax of each command, type `cargo odra command_name --help`.
+
+### Running the project's CLI
+
+A generated project has a command line tool in `bin/cli.rs` (`<project>_cli`) that deploys and calls
+its contracts. `cargo odra cli` runs it from the project root, without its name, and passes the
+arguments as they are:
+
+```bash
+$ cargo odra cli --livenet-env nctl deploy
+$ cargo odra cli --livenet-env nctl --secret-key .node-keys/secret_key_1.pem contract Shop buy --attached_value 5cspr --gas 8cspr
+```
+
+`--livenet-env` and `--secret-key` are the CLI's own flags (Odra 2.13): the livenet settings of
+`nctl.env` and a second account's key, without variables in front of the command. The exit code is
+the CLI's.
 
 ### Where the wasm files land
 

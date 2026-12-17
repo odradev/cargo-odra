@@ -3,6 +3,7 @@
 pub mod account;
 pub mod build;
 pub mod clean;
+pub mod cli;
 pub mod client;
 pub mod generate;
 pub mod init;
