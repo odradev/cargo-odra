@@ -10,6 +10,7 @@ use crate::{
         account as account_action,
         build::BuildAction,
         clean::clean_action,
+        cli::run_cli,
         client::GenerateClientAction,
         generate::GenerateAction,
         init::InitAction,
@@ -75,6 +76,9 @@ pub enum OdraSubcommand {
     },
     /// Generates client code for a given contract.
     GenerateClient(GenerateClientCommand),
+    /// Runs the project's command line tool (the binary built from cli.rs) with the given
+    /// arguments, from the project root: `cargo odra cli --livenet-env nctl contract Shop buy ...`.
+    Cli(CliCommand),
     /// Reads and changes a Casper account's associated keys and action thresholds (multisig).
     Account(Box<AccountCommand>),
     /// Signs, checks, merges and sends a transaction that several associated keys sign.
@@ -493,6 +497,15 @@ pub struct GenerateCommand {
 pub struct GenerateClientCommand;
 
 #[derive(clap::Args, Debug)]
+/// `cargo odra cli`
+pub struct CliCommand {
+    /// Arguments for the project's CLI, passed as they are (also its own flags, such as
+    /// `--livenet-env <name>` and `--secret-key <file>`); `--` before them is optional.
+    #[clap(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+    pub args: Vec<String>,
+}
+
+#[derive(clap::Args, Debug)]
 /// `cargo odra clean`
 pub struct CleanCommand;
 
@@ -586,6 +599,10 @@ pub fn make_action() {
         OdraSubcommand::Tx(tx) => {
             run_tx(*tx).unwrap_or_else(|error| error.print_and_die());
         }
+        OdraSubcommand::Cli(cli) => {
+            let project = Project::detect(current_dir);
+            run_cli(&project, cli.args);
+        }
         OdraSubcommand::GenerateClient(_generate_client) => {
             let mut project = Project::detect(current_dir);
             GenerateClientAction::new(&mut project)
@@ -672,6 +689,37 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("<key>:<weight>"), "{error}");
+    }
+
+    fn cli_args(args: &[&str]) -> Vec<String> {
+        let mut argv = vec!["cargo", "odra", "cli"];
+        argv.extend_from_slice(args);
+        let Cargo::Odra(odra) = Cargo::try_parse_from(argv).unwrap();
+        match odra.subcommand {
+            OdraSubcommand::Cli(cli) => cli.args,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn passes_the_cli_arguments_through() {
+        let call = [
+            "--livenet-env",
+            "nctl",
+            "--secret-key",
+            ".node-keys/secret_key_1.pem",
+            "contract",
+            "Shop",
+            "buy",
+            "--attached_value",
+            "5cspr",
+        ];
+        assert_eq!(cli_args(&call), call);
+        let mut with_separator = vec!["--"];
+        with_separator.extend_from_slice(&call);
+        assert_eq!(cli_args(&with_separator), call);
+        assert_eq!(cli_args(&["whoami", "--help"]), ["whoami", "--help"]);
+        assert!(cli_args(&[]).is_empty());
     }
 
     fn tx(args: &[&str]) -> Result<TxSubcommand, clap::Error> {

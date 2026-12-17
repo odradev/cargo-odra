@@ -173,6 +173,12 @@ pub enum Error {
 
     #[error("CSPR.cloud cannot collect these signatures: {0}.")]
     CsprCloudSendsEarly(String),
+
+    #[error("No binary built from cli.rs in this project (binaries: {0}). A generated project has bin/cli.rs as <project>_cli in Cargo.toml.")]
+    CliBinaryNotFound(String),
+
+    #[error("More than one binary is built from a cli.rs: {0}. Run the one you want with cargo run --bin <name> -- <args>.")]
+    ManyCliBinaries(String),
 }
 
 impl Error {
@@ -234,6 +240,8 @@ impl Error {
             Error::NotAssociatedKey(_) => 56,
             Error::SignaturesNotEnough(_) => 57,
             Error::CsprCloudSendsEarly(_) => 58,
+            Error::CliBinaryNotFound(_) => 59,
+            Error::ManyCliBinaries(_) => 60,
         }
     }
 
