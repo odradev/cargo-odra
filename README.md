@@ -105,7 +105,11 @@ them; deleting a wasm or schema file also forces its regeneration.
 * `completions` - generates autocomplete script for given shell,
 * `account` - reads and changes a Casper account's associated keys and thresholds (see below),
 * `tx` - signs, checks, merges and sends a transaction that several associated keys sign,
-* `cli` - runs the project's command line tool (the binary built from `cli.rs`) from the project root.
+* `cli` - runs the project's command line tool (the binary built from `cli.rs`) from the project root,
+* `generate-client` - builds what a web page needs: the TypeScript client of the contracts
+  (`<project>_client/pkg-web`) and odra-storage-reader of the project's Odra (`<project>_reader/pkg-web`);
+  with `--web <dir>`, also the deployed addresses (`<dir>/public/contracts.<chain>.json`) and the
+  contracts' schemas (`<dir>/public/schemas/`). Needs `wasm-pack`.
 
 To see exact syntax of each command, type `cargo odra command_name --help`.
 

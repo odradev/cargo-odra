@@ -494,7 +494,13 @@ pub struct GenerateCommand {
 }
 
 #[derive(clap::Args, Debug)]
-pub struct GenerateClientCommand;
+pub struct GenerateClientCommand {
+    /// Also writes, for a web page in DIR, DIR/public/contracts.<chain>.json from every
+    /// resources/<chain>-contracts.toml (the format the client's `Contracts.fromPath` loads) and
+    /// copies the schemas of those contracts to DIR/public/schemas/<Contract>.json.
+    #[clap(long, value_name = "DIR")]
+    pub web: Option<PathBuf>,
+}
 
 #[derive(clap::Args, Debug)]
 /// `cargo odra cli`
@@ -603,10 +609,10 @@ pub fn make_action() {
             let project = Project::detect(current_dir);
             run_cli(&project, cli.args);
         }
-        OdraSubcommand::GenerateClient(_generate_client) => {
+        OdraSubcommand::GenerateClient(generate_client) => {
             let mut project = Project::detect(current_dir);
             GenerateClientAction::new(&mut project)
-                .generate()
+                .generate(generate_client.web)
                 .unwrap_or_else(|err| {
                     err.print_and_die();
                 });
