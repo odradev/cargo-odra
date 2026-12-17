@@ -137,6 +137,18 @@ impl InitAction {
             "odra-cli",
         );
 
+        // `odra-bdd` for the Cucumber scenarios of a template (Odra 2.13+). An older template
+        // has no such placeholder, and a template that has one needs this cargo-odra: an older
+        // one leaves the comment, so the scenarios do not compile.
+        Self::replace_package_placeholder(
+            init,
+            &odra_location,
+            &cargo_toml_path,
+            "#odra_bdd_dependency",
+            "odra-bdd",
+            "odra-bdd",
+        );
+
         rename_file(cargo_toml_path, "Cargo.toml").unwrap_or_else(|err| err.print_and_die());
         log::info("Done!");
     }
@@ -267,6 +279,38 @@ edition = "2021"
         assert_eq!(
             fs::read_to_string(parent.join("Cargo.toml")).unwrap(),
             PARENT_WORKSPACE
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn bdd_placeholder_becomes_the_odra_bdd_dependency() {
+        let root =
+            std::env::temp_dir().join(format!("cargo-odra-init-bdd-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let cargo_toml = root.join("_Cargo.toml");
+        let replace = |location: &OdraLocation| {
+            fs::write(&cargo_toml, "[dev-dependencies]\n#odra_bdd_dependency\n").unwrap();
+            InitAction::replace_package_placeholder(
+                false,
+                location,
+                &cargo_toml,
+                "#odra_bdd_dependency",
+                "odra-bdd",
+                "odra-bdd",
+            );
+            fs::read_to_string(&cargo_toml).unwrap()
+        };
+
+        assert_eq!(
+            replace(&OdraLocation::CratesIO("2.13.0".to_string())),
+            "[dev-dependencies]\nodra-bdd = { version = \"^2.13.0\", default-features = false }\n"
+        );
+        assert_eq!(
+            replace(&OdraLocation::Local(PathBuf::from("odra"))),
+            "[dev-dependencies]\nodra-bdd = { path = \"../odra/odra-bdd\", default-features = false }\n"
         );
 
         let _ = fs::remove_dir_all(&root);
