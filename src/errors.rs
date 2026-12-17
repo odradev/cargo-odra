@@ -252,7 +252,7 @@ impl Error {
             Error::ManyCliBinaries(_) => 60,
             Error::NoDeployedContracts => 61,
             Error::InvalidContractsFile(_) => 62,
-            Error::Nctl(_) => 61,
+            Error::Nctl(_) => 63,
         }
     }
 

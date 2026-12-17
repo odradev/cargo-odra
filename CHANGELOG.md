@@ -29,7 +29,7 @@ Changelog for `cargo-odra`.
   fails), writes the keys of users 1 and 2 to `.node-keys/secret_key.pem` and `secret_key_1.pem`,
   writes `nctl.env` unless there is one, and adds `.node-keys/` and `nctl.env` to `.gitignore` when
   it does not cover them. `--cors` lets a web page from another origin call node 1's RPC. `down`
-  stops the container. Needs Docker; errors exit with code 61.
+  stops the container. Needs Docker; errors exit with code 63.
 
 ### Changed
 - `cargo odra new` and `init` without `-s` start the project on the newest `odra` on crates.io that
