@@ -50,6 +50,8 @@ enum Platform {
     /// Debian, Ubuntu and their derivatives, WSL included.
     Apt,
     Dnf,
+    /// Arch Linux and its derivatives (Manjaro, EndeavourOS).
+    Pacman,
     OtherLinux,
     Other,
 }
@@ -86,16 +88,19 @@ impl Platform {
             Platform::Apt
         } else if has("fedora") || has("rhel") {
             Platform::Dnf
+        } else if has("arch") {
+            Platform::Pacman
         } else {
             Platform::OtherLinux
         }
     }
 
-    /// The command that installs a system package, by its apt, dnf and Homebrew names.
-    fn install(&self, apt: &str, dnf: &str, brew: &str) -> String {
+    /// The command that installs a system package, by its apt, dnf, pacman and Homebrew names.
+    fn install(&self, apt: &str, dnf: &str, pacman: &str, brew: &str) -> String {
         match self {
             Platform::Apt => format!("sudo apt install {apt}"),
             Platform::Dnf => format!("sudo dnf install {dnf}"),
+            Platform::Pacman => format!("sudo pacman -S {pacman}"),
             Platform::MacOs => format!("brew install {brew}"),
             _ => format!("install {apt} with the system package manager"),
         }
@@ -165,9 +170,17 @@ fn print_report(checks: &[Check], project_root: Option<&Path>, toolchain: Option
     }
 }
 
+/// `<program> <args>`, which only looks: rustup's proxies and `rustup --version` install the toolchain
+/// a project pins when it is missing (rustup 1.28 and later), so a check would download it.
+fn command(program: &str, args: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command.args(args).env("RUSTUP_AUTO_INSTALL", "0");
+    command
+}
+
 /// The first line of `<program> <args>`'s output (stdout, else stderr), `None` if it cannot run.
 fn version_of(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
+    let output = command(program, args).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -210,6 +223,7 @@ fn check_cc(platform: Platform) -> Check {
         Platform::MacOs => "xcode-select --install".to_string(),
         Platform::Apt => "sudo apt install build-essential".to_string(),
         Platform::Dnf => "sudo dnf install gcc".to_string(),
+        Platform::Pacman => "sudo pacman -S gcc".to_string(),
         _ => "install a C compiler (gcc or clang) as cc".to_string(),
     };
     let mut check = installed(
@@ -267,8 +281,7 @@ fn installed_toolchains() -> Vec<String> {
 
 /// All of the output of a command, empty if it cannot run.
 fn version_of_all(program: &str, args: &[&str]) -> String {
-    Command::new(program)
-        .args(args)
+    command(program, args)
         .output()
         .ok()
         .filter(|output| output.status.success())
@@ -340,9 +353,12 @@ fn binaryen_version(output: &str) -> Option<u32> {
 fn check_wasm_opt(platform: Platform) -> Check {
     let fix = match platform {
         Platform::MacOs => "brew install binaryen".to_string(),
+        // Fedora 45 packages binaryen 130, Arch 134.
+        Platform::Dnf => "sudo dnf install binaryen".to_string(),
+        Platform::Pacman => "sudo pacman -S binaryen".to_string(),
         _ => format!(
             "a release from https://github.com/WebAssembly/binaryen/releases (version \
-             {MIN_BINARYEN_VERSION} or newer; distribution packages are usually older), e.g. \
+             {MIN_BINARYEN_VERSION} or newer; the Debian and Ubuntu packages are older), e.g. \
              tar xzf binaryen-version_131-x86_64-linux.tar.gz -C /usr/local --strip-components=1"
         ),
     };
@@ -369,7 +385,7 @@ fn check_wasm_strip(platform: Platform) -> Check {
         "wasm-strip (wabt)",
         true,
         version_of("wasm-strip", &["--version"]),
-        platform.install("wabt", "wabt", "wabt"),
+        platform.install("wabt", "wabt", "wabt", "wabt"),
     )
 }
 
@@ -491,10 +507,22 @@ mod tests {
             Platform::Apt
         );
         assert_eq!(Platform::from_os_release("ID=fedora\n"), Platform::Dnf);
-        assert_eq!(Platform::from_os_release("ID=arch\n"), Platform::OtherLinux);
+        assert_eq!(Platform::from_os_release("ID=arch\n"), Platform::Pacman);
         assert_eq!(
-            Platform::Apt.install("wabt", "wabt", "wabt"),
+            Platform::from_os_release("ID=manjaro\nID_LIKE=arch\n"),
+            Platform::Pacman
+        );
+        assert_eq!(
+            Platform::from_os_release("ID=alpine\n"),
+            Platform::OtherLinux
+        );
+        assert_eq!(
+            Platform::Apt.install("wabt", "wabt", "wabt", "wabt"),
             "sudo apt install wabt"
+        );
+        assert_eq!(
+            Platform::Pacman.install("wabt", "wabt", "wabt", "wabt"),
+            "sudo pacman -S wabt"
         );
     }
 }

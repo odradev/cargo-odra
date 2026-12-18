@@ -31,11 +31,13 @@ Changelog for `cargo-odra`.
   it does not cover them. `--cors` lets a web page from another origin call node 1's RPC. `down`
   stops the container. Needs Docker; errors exit with code 63.
 - `cargo odra doctor`: one report of the tools Odra needs and the command that installs each missing
-  one, for the platform (apt, dnf, Homebrew) (#132). Required: a C toolchain (the linker), rustup,
+  one, for the platform (apt, dnf, pacman, Homebrew) (#132). Required: a C toolchain (the linker), rustup,
   the toolchain the project pins in `rust-toolchain(.toml)` and its `wasm32-unknown-unknown`
   target (outside a project, the default toolchain's), wasm-opt from binaryen 121 or newer, and
   wasm-strip. Optional: Node.js 20.19+, wasm-pack and Docker. Exits with code 64 when something
-  required is missing or too old.
+  required is missing or too old. It installs nothing: rustup's automatic install of a pinned
+  toolchain is off for its checks. Tried on Fedora 45 and Arch Linux containers, bare and after the
+  suggested installs.
 
 ### Changed
 - `cargo odra new` and `init` without `-s` start the project on the newest `odra` on crates.io that
