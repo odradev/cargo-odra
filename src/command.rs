@@ -155,14 +155,35 @@ impl WasmOptFlags {
         }
     }
 
-    /// What tells one wasm-opt setup from another, for the fingerprint of the wasm files.
+    /// What tells one wasm-opt setup from another, for the fingerprint of the wasm files: the
+    /// binaryen version and the passes, so a wasm built with other passes is built again.
     pub fn description(&self) -> String {
         format!(
-            "binaryen {}, bulk memory lowering {}",
+            "binaryen {}, passes {}",
             self.version
                 .map_or("unknown".to_string(), |version| version.to_string()),
-            self.needs_bulk_memory
+            self.args().join(" ")
         )
+    }
+
+    /// The wasm-opt arguments before the file names, in the order the passes run.
+    ///
+    /// First the lowering of what the Casper VM does not accept: sign-extension operators and,
+    /// with a toolchain that emits them, `memory.copy` / `memory.fill`. The bulk memory lowering
+    /// must not be left out once `--enable-bulk-memory` is given: wasm-opt then writes a
+    /// DataCount section, which the Casper VM rejects ("Sections out of order").
+    ///
+    /// Then `--remove-unused-module-elements` drops the functions, globals and segments nothing
+    /// reaches from the exports (odradev/cargo-odra#139). It does not optimize the code that is
+    /// left, so the gas of calls stays as it was; the wasm gets smaller, and with it the cost of
+    /// the deploy (`Erc20` of odra-modules: 277 KB to 215 KB, 267.5 to 178 CSPR).
+    fn args(&self) -> Vec<&'static str> {
+        let mut args = vec!["--signext-lowering"];
+        if self.needs_bulk_memory {
+            args.extend(["--enable-bulk-memory", "--llvm-memory-copy-fill-lowering"]);
+        }
+        args.push("--remove-unused-module-elements");
+        args
     }
 }
 
@@ -174,13 +195,14 @@ pub fn process_wasm(
 ) -> Result<(), Error> {
     let wasm = paths::wasm_path_in_wasm_dir(contract_name, project_root);
 
-    let mut cmd = Command::new("wasm-opt");
-    cmd.current_dir(project_root).arg("--signext-lowering");
-    if flags.needs_bulk_memory {
-        cmd.arg("--enable-bulk-memory")
-            .arg("--llvm-memory-copy-fill-lowering");
-    }
-    match cmd.arg(&wasm).arg("-o").arg(&wasm).status() {
+    let status = Command::new("wasm-opt")
+        .current_dir(project_root)
+        .args(flags.args())
+        .arg(&wasm)
+        .arg("-o")
+        .arg(&wasm)
+        .status();
+    match status {
         Ok(status) if status.success() => {}
         _ => return Err(Error::WasmoptDidNotFinish),
     }
@@ -447,7 +469,43 @@ fn verbosity_arg<'a>() -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::module_env;
+    use super::{module_env, WasmOptFlags};
+
+    fn wasm_opt(needs_bulk_memory: bool) -> WasmOptFlags {
+        WasmOptFlags {
+            needs_bulk_memory,
+            version: Some(125),
+        }
+    }
+
+    /// Unused code is removed after the lowering, and the bulk memory lowering comes with
+    /// `--enable-bulk-memory` (without it the Casper VM rejects the file).
+    #[test]
+    fn wasm_opt_lowers_then_removes_unused_code() {
+        assert_eq!(
+            wasm_opt(true).args(),
+            [
+                "--signext-lowering",
+                "--enable-bulk-memory",
+                "--llvm-memory-copy-fill-lowering",
+                "--remove-unused-module-elements",
+            ]
+        );
+        assert_eq!(
+            wasm_opt(false).args(),
+            ["--signext-lowering", "--remove-unused-module-elements"]
+        );
+    }
+
+    /// The passes are in the fingerprint, so wasm files built with other passes are rebuilt.
+    #[test]
+    fn wasm_opt_description_names_the_passes() {
+        assert_eq!(
+            wasm_opt(false).description(),
+            "binaryen 125, passes --signext-lowering --remove-unused-module-elements"
+        );
+        assert_ne!(wasm_opt(true).description(), wasm_opt(false).description());
+    }
 
     fn pairs(env: &[(String, String)]) -> Vec<(&str, &str)> {
         env.iter()
