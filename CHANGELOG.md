@@ -11,6 +11,10 @@ Changelog for `cargo-odra`.
   optional. With Odra 2.13 its `--livenet-env <name>` and `--secret-key <file>` choose the network
   file and the signing key, so a call as a second account needs no variables in front of it.
   No such binary, or more than one, is an error naming the binaries found (exit codes 59, 60).
+- `cargo odra new` and `init` replace the `#odra_bdd_dependency` placeholder of a template with
+  the `odra-bdd` dependency from the same Odra source as the others (odradev/odra#948), for
+  templates that come with Cucumber scenarios. A template with this placeholder needs this
+  version: an older cargo-odra leaves it as a comment and the scenarios do not compile.
 
 ## [0.2.2] - 2026-12-11
 
