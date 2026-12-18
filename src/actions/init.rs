@@ -84,7 +84,11 @@ impl InitAction {
         });
 
         let project_name = init_command.name.to_lowercase();
-        rename_file(project_path, &project_name).unwrap_or_else(|err| err.print_and_die());
+        // `init` generates into the current directory, which keeps its name: renaming it made
+        // `init` fail (or move the directory) unless it was already named after the project.
+        if !init {
+            rename_file(project_path, &project_name).unwrap_or_else(|err| err.print_and_die());
+        }
 
         let mut cargo_toml_path = current_dir;
         if !init {
@@ -216,9 +220,32 @@ impl InitAction {
     }
 
     fn assert_dir_is_empty(dir: PathBuf) {
-        if dir.read_dir().unwrap().next().is_some() {
-            Error::CurrentDirIsNotEmpty.print_and_die();
+        let in_the_way = Self::entries_in_the_way(&dir);
+        if !in_the_way.is_empty() {
+            Error::CurrentDirIsNotEmpty(in_the_way.join(", ")).print_and_die();
         }
+    }
+
+    /// The entries of `dir` that stop `init`, sorted. Hidden directories (`.git`, `.claude`
+    /// with Claude Code's project settings, `.vscode`...) do not: no template has one, so
+    /// nothing is written into them, and with `init` cargo-generate does not create a
+    /// repository, so an existing `.git` stays as it is. Every file does, hidden or not
+    /// (`.gitignore`, `.env.sample`...): cargo-generate would keep the existing file and
+    /// silently skip the template's.
+    fn entries_in_the_way(dir: &Path) -> Vec<String> {
+        let mut entries: Vec<String> = dir
+            .read_dir()
+            .unwrap_or_else(|err| Error::from(err).print_and_die())
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| {
+                let hidden = entry.file_name().to_string_lossy().starts_with('.');
+                let dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                !(hidden && dir)
+            })
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        entries.sort();
+        entries
     }
 }
 
@@ -311,6 +338,26 @@ edition = "2021"
         assert_eq!(
             replace(&OdraLocation::Local(PathBuf::from("odra"))),
             "[dev-dependencies]\nodra-bdd = { path = \"../odra/odra-bdd\", default-features = false }\n"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn init_ignores_hidden_directories_only() {
+        let root = std::env::temp_dir().join(format!("cargo-odra-init-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join(".claude")).unwrap();
+        fs::write(root.join(".claude/settings.json"), "{}").unwrap();
+        assert!(InitAction::entries_in_the_way(&root).is_empty());
+
+        // A hidden file may be one the template writes; a visible directory is in the way too.
+        fs::write(root.join(".gitignore"), "target\n").unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+        assert_eq!(
+            InitAction::entries_in_the_way(&root),
+            vec![".gitignore".to_string(), "src".to_string()]
         );
 
         let _ = fs::remove_dir_all(&root);

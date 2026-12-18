@@ -37,8 +37,8 @@ pub enum Error {
     #[error("wasm-strip was not found. Install wabt and make sure it is in your PATH:\nhttps://github.com/WebAssembly/wabt")]
     WasmstripNotInstalled,
 
-    #[error("Current directory is not empty.")]
-    CurrentDirIsNotEmpty,
+    #[error("Current directory is not empty: {0}. `cargo odra init` needs a directory with nothing in it but hidden directories such as .git or .claude.")]
+    CurrentDirIsNotEmpty(String),
 
     #[error("File {0} already exists.")]
     FileAlreadyExists(PathBuf),
@@ -191,7 +191,7 @@ impl Error {
             Error::WasmTargetNotInstalled => 4,
             Error::NotAnOdraProject => 5,
             Error::WasmstripDidNotFinish => 6,
-            Error::CurrentDirIsNotEmpty => 7,
+            Error::CurrentDirIsNotEmpty(_) => 7,
             Error::FileAlreadyExists(_) => 8,
             Error::ContractAlreadyInOdraToml(_) => 9,
             Error::RemoveDirNotPossible(_) => 10,

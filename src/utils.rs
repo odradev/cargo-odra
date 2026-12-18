@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command};
 
 use crate::{
     command,
-    consts::{ODRA_GITHUB_API_DATA, ODRA_LATEST_RELEASE_URL},
+    consts::{ODRA_CRATES_IO_INDEX, ODRA_GITHUB_API_DATA, ODRA_LATEST_RELEASE_URL},
     errors::Error,
     odra_toml::{Contract, ContractSource},
     paths::to_snake_case,
@@ -141,13 +141,22 @@ fn parse_contracts_names(names_string: String) -> Result<Vec<String>, &'static s
     }
 }
 
-/// Returns the tag of the latest Odra release.
+/// Returns the latest Odra version.
 ///
-/// Resolved from the `releases/latest` redirect on github.com, which is not rate limited.
-/// The REST API is only a fallback: unauthenticated calls share 60 requests per hour per
-/// IP, which shared CI runners exhaust routinely. A `GITHUB_TOKEN` or `GH_TOKEN` in the
-/// environment is used for the fallback when present.
+/// The newest `odra` on crates.io that is neither yanked nor a pre-release, from the sparse
+/// index, which needs no token and is not rate limited. A GitHub release can lag the crates
+/// by days, and a project generated then would start on the previous Odra.
+///
+/// If crates.io cannot be reached, the tag of the latest GitHub release: from the
+/// `releases/latest` redirect on github.com, which is not rate limited, and last from the
+/// REST API, whose unauthenticated calls share 60 requests per hour per IP, which shared CI
+/// runners exhaust routinely. A `GITHUB_TOKEN` or `GH_TOKEN` in the environment is used for
+/// the REST API when present.
 pub fn odra_latest_version() -> String {
+    let crates_io_error = match latest_version_from_crates_io() {
+        Ok(version) => return version,
+        Err(error) => error,
+    };
     let redirect_error = match latest_version_from_redirect() {
         Ok(version) => return version,
         Err(error) => error,
@@ -155,10 +164,37 @@ pub fn odra_latest_version() -> String {
     match latest_version_from_api() {
         Ok(version) => version,
         Err(api_error) => Error::FailedToFetchLatestVersion(format!(
-            "{ODRA_LATEST_RELEASE_URL}: {redirect_error}; {ODRA_GITHUB_API_DATA}: {api_error}"
+            "{ODRA_CRATES_IO_INDEX}: {crates_io_error}; {ODRA_LATEST_RELEASE_URL}: \
+             {redirect_error}; {ODRA_GITHUB_API_DATA}: {api_error}"
         ))
         .print_and_die(),
     }
+}
+
+fn latest_version_from_crates_io() -> Result<String, String> {
+    let index = ureq::get(ODRA_CRATES_IO_INDEX)
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .call()
+        .map_err(|error| error.to_string())?
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    newest_stable_version(&index).ok_or_else(|| "no version that is not yanked".to_string())
+}
+
+/// The newest version in a crates.io sparse index file (one JSON object per line, with
+/// `vers` and `yanked`), leaving out yanked versions and pre-releases.
+pub fn newest_stable_version(index: &str) -> Option<String> {
+    index
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|entry| !entry["yanked"].as_bool().unwrap_or(false))
+        .filter_map(|entry| semver::Version::parse(entry["vers"].as_str()?).ok())
+        .filter(|version| version.pre.is_empty())
+        .max()
+        .map(|version| version.to_string())
 }
 
 fn latest_version_from_redirect() -> Result<String, String> {
@@ -212,7 +248,7 @@ fn latest_version_from_api() -> Result<String, String> {
 mod tests {
     use std::fs;
 
-    use super::{crate_is_referenced, tag_from_release_location};
+    use super::{crate_is_referenced, newest_stable_version, tag_from_release_location};
 
     #[test]
     fn finds_a_crate_referenced_in_the_sources_of_the_host_crate() {
@@ -244,6 +280,24 @@ mod tests {
         assert!(crate_is_referenced(&root, "odra_modules"));
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn takes_the_newest_version_that_is_not_yanked_or_a_pre_release() {
+        let index = [
+            r#"{"name":"odra","vers":"2.9.0","yanked":false}"#,
+            r#"{"name":"odra","vers":"2.10.0","yanked":false}"#,
+            r#"{"name":"odra","vers":"2.11.0","yanked":true}"#,
+            r#"{"name":"odra","vers":"2.12.0-rc.1","yanked":false}"#,
+            "",
+        ]
+        .join("\n");
+        // 2.10.0 sorts after 2.9.0 as a version, not as a string.
+        assert_eq!(newest_stable_version(&index), Some("2.10.0".to_string()));
+        assert_eq!(
+            newest_stable_version(r#"{"vers":"2.11.0","yanked":true}"#),
+            None
+        );
     }
 
     #[test]
