@@ -185,6 +185,8 @@ pub enum Error {
 
     #[error("Cannot read the deployed contracts in {0}.")]
     InvalidContractsFile(String),
+    #[error("NCTL: {0}")]
+    Nctl(String),
 }
 
 impl Error {
@@ -250,6 +252,7 @@ impl Error {
             Error::ManyCliBinaries(_) => 60,
             Error::NoDeployedContracts => 61,
             Error::InvalidContractsFile(_) => 62,
+            Error::Nctl(_) => 63,
         }
     }
 
