@@ -179,6 +179,12 @@ pub enum Error {
 
     #[error("More than one binary is built from a cli.rs: {0}. Run the one you want with cargo run --bin <name> -- <args>.")]
     ManyCliBinaries(String),
+
+    #[error("No resources/<chain>-contracts.toml or resources/contracts.toml in this project. The CLI writes it when it deploys: cargo odra cli deploy.")]
+    NoDeployedContracts,
+
+    #[error("Cannot read the deployed contracts in {0}.")]
+    InvalidContractsFile(String),
 }
 
 impl Error {
@@ -242,6 +248,8 @@ impl Error {
             Error::CsprCloudSendsEarly(_) => 58,
             Error::CliBinaryNotFound(_) => 59,
             Error::ManyCliBinaries(_) => 60,
+            Error::NoDeployedContracts => 61,
+            Error::InvalidContractsFile(_) => 62,
         }
     }
 

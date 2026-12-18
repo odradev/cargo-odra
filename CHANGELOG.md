@@ -15,6 +15,14 @@ Changelog for `cargo-odra`.
   the `odra-bdd` dependency from the same Odra source as the others (odradev/odra#948), for
   templates that come with Cucumber scenarios. A template with this placeholder needs this
   version: an older cargo-odra leaves it as a comment and the scenarios do not compile.
+- `cargo odra generate-client` also writes and builds `<project>_reader`: odra-storage-reader from
+  where the project's Odra comes from (crates.io from 2.12.0, git or a local checkout), built with
+  `wasm-pack --target web` into `pkg-web`, for a web page's reads of stored fields (#130). It adds
+  the `target/` and `pkg-web/` of both crates to the project's `.gitignore`. With `--web <dir>` it
+  writes `<dir>/public/contracts.<chain>.json` for every `resources/<chain>-contracts.toml`, in the
+  format the client's `Contracts.fromPath` loads, and copies the contracts' schemas to
+  `<dir>/public/schemas/<Contract>.json`; no deployed contracts is an error (exit code 61), and a
+  contracts file it cannot read another (62).
 
 ### Changed
 - `cargo odra new` and `init` without `-s` start the project on the newest `odra` on crates.io that
