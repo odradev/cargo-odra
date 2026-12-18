@@ -187,6 +187,8 @@ pub enum Error {
     InvalidContractsFile(String),
     #[error("NCTL: {0}")]
     Nctl(String),
+    #[error("{0} required tool(s) missing or too old, see above.")]
+    DoctorFoundProblems(usize),
 }
 
 impl Error {
@@ -253,6 +255,7 @@ impl Error {
             Error::NoDeployedContracts => 61,
             Error::InvalidContractsFile(_) => 62,
             Error::Nctl(_) => 63,
+            Error::DoctorFoundProblems(_) => 64,
         }
     }
 

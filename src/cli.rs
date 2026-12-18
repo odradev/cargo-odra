@@ -12,6 +12,7 @@ use crate::{
         clean::clean_action,
         cli::run_cli,
         client::GenerateClientAction,
+        doctor::doctor,
         generate::GenerateAction,
         init::InitAction,
         list_templates::ListTemplatesAction,
@@ -83,6 +84,9 @@ pub enum OdraSubcommand {
     /// Starts and stops a local Casper network (NCTL in Docker) and writes the project's keys and
     /// `nctl.env` for it.
     Nctl(NctlCommand),
+    /// Checks every tool Odra needs (in a project, for the toolchain it pins) and says how to
+    /// install what is missing; fails if something required is missing or too old.
+    Doctor,
     /// Reads and changes a Casper account's associated keys and action thresholds (multisig).
     Account(Box<AccountCommand>),
     /// Signs, checks, merges and sends a transaction that several associated keys sign.
@@ -644,6 +648,9 @@ pub fn make_action() {
                 NctlSubcommand::Down => nctl::down(),
             };
             result.unwrap_or_else(|error| error.print_and_die());
+        }
+        OdraSubcommand::Doctor => {
+            doctor(&current_dir).unwrap_or_else(|error| error.print_and_die());
         }
         OdraSubcommand::Cli(cli) => {
             let project = Project::detect(current_dir);

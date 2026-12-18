@@ -96,7 +96,7 @@ fn needs_bulk_memory_flags() -> bool {
 /// Oldest binaryen release that understands `--llvm-memory-copy-fill-lowering`.
 /// Older releases reject the flag outright, which makes the build fail for a reason
 /// that has nothing to do with the contract being built.
-const MIN_BINARYEN_VERSION: u32 = 121;
+pub(crate) const MIN_BINARYEN_VERSION: u32 = 121;
 
 /// What a local `wasm-opt --version` tells us.
 enum WasmOpt {
