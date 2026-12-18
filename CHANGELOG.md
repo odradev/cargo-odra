@@ -48,11 +48,18 @@ Changelog for `cargo-odra`.
   `.claude` folder Claude Code creates for project settings (#129). An existing repository is kept
   (`init` never created one). Any file, hidden or not, still stops it, since the template would
   skip a file that is already there, and the error now names what is in the way.
+- `cargo odra build` also removes unused code from the wasm files: wasm-opt runs
+  `--remove-unused-module-elements` after the lowering passes (#139). Nothing that runs changes,
+  so calls cost the same gas, but a deploy is cheaper: `Erc20` of odra-modules goes from 277 KB to
+  215 KB and its deploy from 267.5 to 178 CSPR in the Casper test VM; some contracts barely shrink.
+  The first build after the update builds every contract again, as the passes are part of the
+  wasm fingerprint.
 
 ### Fixed
 - `cargo odra init` renamed the current directory to the project name after generating the
   project, so unless the directory already had that name it failed (`No such file or directory`
   with the directory moved, or `Directory not empty`). It now leaves the directory where it is.
+
 
 ## [0.2.2] - 2026-12-11
 
