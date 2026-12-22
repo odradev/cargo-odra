@@ -15,6 +15,10 @@ use crate::{
 #[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct Contract {
     pub fqn: String,
+    /// The contract a factory installs from its own code (`child = "<crate>::<Child>"`, Odra 3):
+    /// built along with the factory, its entry points are kept in the factory's wasm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child: Option<String>,
 }
 
 /// The crate a contract's struct is defined in, and how the fqn pointed at it.
@@ -49,6 +53,14 @@ impl Contract {
             .unwrap_or_else(|| MalformedFqn.print_and_die())
             .replace('-', "_")
             .to_string()
+    }
+
+    /// The factory's child as a contract of its own, if `Odra.toml` names one.
+    pub fn child_contract(&self) -> Option<Contract> {
+        self.child.as_ref().map(|child| Contract {
+            fqn: child.clone(),
+            child: None,
+        })
     }
 
     /// Last segment of the fqn - the name of the module struct.
@@ -219,7 +231,7 @@ fn supports_qualified_odra_module(odra_location: &OdraLocation) -> bool {
 /// `(major, minor)` of the lowest version a requirement such as `2.9.1`, `^2.10`, `~2.10.1` or
 /// `>=2.10, <3` allows. A missing minor counts as 0. `None` when the requirement has no lower
 /// bound (`<3`, `*`) or cannot be read.
-fn lower_bound(version: &str) -> Option<(u64, u64)> {
+pub(crate) fn lower_bound(version: &str) -> Option<(u64, u64)> {
     let version = version.trim();
     if version.starts_with('<') {
         return None;
@@ -355,6 +367,7 @@ mod tests {
     fn contract(fqn: &str) -> Contract {
         Contract {
             fqn: fqn.to_string(),
+            child: None,
         }
     }
 

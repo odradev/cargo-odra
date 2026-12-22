@@ -174,7 +174,7 @@ impl GenerateAction<'_> {
         };
 
         // Add contract to Odra.toml.
-        odra_toml.contracts.push(Contract { fqn });
+        odra_toml.contracts.push(Contract { fqn, child: None });
 
         // Write to file.
         odra_toml.save().unwrap_or_else(|err| err.print_and_die());

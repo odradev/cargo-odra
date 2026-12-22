@@ -18,6 +18,13 @@ pub const ODRA_BUILD_PROTOCOL_ENV_KEY: &str = "ODRA_BUILD_PROTOCOL";
 /// The `ODRA_BUILD_PROTOCOL` value of a build with a per-crate module variable.
 pub const ODRA_BUILD_PROTOCOL: &str = "2";
 
+/// The `ODRA_BUILD_PROTOCOL` value of a split build (Odra 3, odradev/odra#953): the per-crate
+/// variable lists every contract of the crate, built at once.
+pub const ODRA_SPLIT_BUILD_PROTOCOL: &str = "3";
+
+/// The capacity in bytes of the schema buffer of a split build.
+pub const ODRA_SCHEMA_CAPACITY_ENV_KEY: &str = "ODRA_SCHEMA_CAPACITY";
+
 /// Template repository path.
 pub const ODRA_TEMPLATE_GH_REPO: &str = "https://github.com/odradev/odra.git";
 

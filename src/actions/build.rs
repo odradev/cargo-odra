@@ -6,14 +6,17 @@ use std::{
 };
 
 use crate::{
-    actions::schema::SchemaAction,
+    actions::schema::{find_contract_schema, SchemaAction},
     command::{self, WasmOptFlags},
+    consts::ODRA_SCHEMA_CAPACITY_ENV_KEY,
     errors::Error,
     fingerprint,
     log,
     odra_toml::{Contract, ContractSource},
     paths,
     project::Project,
+    protocol::{BuildProtocol, SplitGroup},
+    split::{self, InjectError, SplitError},
     utils,
     wasm,
     workers::{Worker, Workers},
@@ -56,7 +59,226 @@ impl BuildAction<'_> {
         if !self.skip_schema {
             SchemaAction::new(self.project, self.contracts_names.clone()).build();
         }
-        self.build_wasm_files();
+        match BuildProtocol::detect(self.project) {
+            BuildProtocol::PerContract => self.build_wasm_files(),
+            BuildProtocol::Split => self.build_split_wasm_files(),
+        }
+    }
+
+    /// Builds the wasm files of a split build (Odra 3, odradev/odra#953): per host crate, one
+    /// `cargo build` of all its contracts, then for every selected contract whose wasm is not up
+    /// to date its wasm cut out of the result ([split::split]), wasm-opt (which removes the other
+    /// contracts' code), its schema written in ([split::inject_schema]) and wasm-strip.
+    fn build_split_wasm_files(&self) {
+        log::info("Generating wasm files (one build per crate)...");
+        let project_root = self.project.project_root();
+        command::mkdir(paths::wasm_dir(&project_root)).unwrap_or_else(|err| err.print_and_die());
+        let selected =
+            utils::contracts(self.project, self.contracts_names()).unwrap_or_else(|_| {
+                Error::FailedToParseArgument("contracts_names".to_string()).print_and_die()
+            });
+        utils::validate_external_contracts(self.project, &selected);
+        if self.jobs.is_some_and(|jobs| jobs > 1) {
+            log::info("--jobs has no effect on a split build: each crate is built once.");
+        }
+
+        let wasm_opt = WasmOptFlags::detect();
+        wasm_opt
+            .check_split_support()
+            .unwrap_or_else(|error| error.print_and_die());
+        let environment = fingerprint::Environment::detect();
+        let target_dir = paths::build_target_dir(&project_root);
+        for group in SplitGroup::of(self.project) {
+            let asked: Vec<&Contract> = selected
+                .iter()
+                .filter(|contract| group.builds(contract))
+                .collect();
+            if asked.is_empty() {
+                continue;
+            }
+            self.build_split_group(&group, &asked, &wasm_opt, &environment, &target_dir)
+                .unwrap_or_else(|error| error.print_and_die());
+        }
+    }
+
+    fn build_split_group(
+        &self,
+        group: &SplitGroup,
+        asked: &[&Contract],
+        wasm_opt: &WasmOptFlags,
+        environment: &fingerprint::Environment,
+        target_dir: &Path,
+    ) -> Result<(), Error> {
+        let project_root = self.project.project_root();
+        // The schemas are written into the wasm, so the buffer is sized to the largest of the
+        // group's schemas (generated before the build), rounded up to 4 KiB.
+        let schemas: BTreeMap<String, Vec<u8>> = group
+            .contracts
+            .iter()
+            .filter_map(|contract| {
+                let path = find_contract_schema(&project_root, &contract.struct_name())?;
+                let json = std::fs::read_to_string(path).ok()?;
+                Some((contract.fqn.clone(), split::minify_json(&json).into_bytes()))
+            })
+            .collect();
+        let capacity = split::schema_capacity(schemas.values().map(Vec::len).max().unwrap_or(0));
+        // The schema file is named in the inputs as well as hashed with the files: a schema that
+        // appears after the wasm was built has to be written into it.
+        let inputs = |contract: &Contract| {
+            let schema = find_contract_schema(&project_root, &contract.struct_name())
+                .map(|path| path.display().to_string())
+                .unwrap_or_default();
+            environment.inputs(&[
+                ("split", &group.env_description()),
+                ("schema-capacity", &capacity.to_string()),
+                ("schema", &schema),
+                ("package", &group.host_crate.package),
+                ("workspace", &self.project.is_cargo_workspace().to_string()),
+                ("wasm-opt", &wasm_opt.description()),
+            ])
+        };
+
+        let (fresh, stale): (Vec<&Contract>, Vec<&Contract>) =
+            asked.iter().copied().partition(|contract| {
+                fingerprint::is_fresh(
+                    &self.wasm_fingerprint_path(target_dir, contract),
+                    &paths::wasm_path_in_wasm_dir(&contract.struct_name(), &project_root),
+                    &inputs(contract),
+                )
+            });
+        if !fresh.is_empty() {
+            log::info(format!(
+                "{} of {} wasm files are up to date: {}",
+                fresh.len(),
+                asked.len(),
+                fresh
+                    .iter()
+                    .map(|contract| contract.struct_name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if stale.is_empty() {
+            return Ok(());
+        }
+
+        let mut env = group.env();
+        env.push((
+            ODRA_SCHEMA_CAPACITY_ENV_KEY.to_string(),
+            capacity.to_string(),
+        ));
+        command::cargo_build_split_wasm(
+            &project_root,
+            &group.host_crate,
+            self.project.is_cargo_workspace(),
+            &env,
+        )?;
+        let build_contract = format!("{}_build_contract", group.host_crate.name);
+        let combined_path = paths::wasm_path_in_target_dir(target_dir, &build_contract);
+        let combined = std::fs::read(&combined_path).map_err(|error| {
+            Error::UnreadableWasm(group.host_crate.name.clone(), error.to_string())
+        })?;
+        let exported = split::exported_contracts(&combined)
+            .map_err(|error| Error::UnreadableWasm(group.host_crate.name.clone(), error))?;
+        if exported.is_empty() {
+            return Err(Error::NotASplitBuild(group.host_crate.name.clone()));
+        }
+
+        for contract in stale {
+            let module = self.qualified(contract);
+            let child = contract
+                .child_contract()
+                .map(|child| self.qualified(&child));
+            let wasm =
+                split::split(&combined, &module, child.as_deref()).map_err(
+                    |error| match error {
+                        SplitError::NoExports => self.not_linked(contract, &group.host_crate.name),
+                        SplitError::ChildExportClash(name) => Error::ChildExportClash(
+                            contract.fqn.clone(),
+                            contract.child.clone().unwrap_or_default(),
+                            name,
+                        ),
+                        SplitError::Unreadable(reason) => {
+                            Error::UnreadableWasm(contract.fqn.clone(), reason)
+                        }
+                    },
+                )?;
+            if !wasm::exports_function(&wasm, wasm::INSTALLER_ENTRY_POINT)
+                .map_err(|reason| Error::UnreadableWasm(contract.fqn.clone(), reason))?
+            {
+                return Err(Error::WasmWithoutEntryPoints(contract.fqn.clone()));
+            }
+
+            let target = paths::wasm_path_in_wasm_dir(&contract.struct_name(), &project_root);
+            log::info(format!("Saving {}", target.display()));
+            std::fs::write(&target, wasm)?;
+            self.remove_stale_member_copies(contract);
+            command::wasm_opt(&target, &project_root, wasm_opt)?;
+            if let Some(schema) = schemas.get(&contract.fqn) {
+                let optimized = std::fs::read(&target)?;
+                let injected = split::inject_schema(&optimized, schema).map_err(|error| {
+                    Error::SchemaInjectionFailed(
+                        contract.fqn.clone(),
+                        match error {
+                            InjectError::Unreadable(reason) => reason,
+                            InjectError::NoSlot => "the wasm has no schema slot".to_string(),
+                            InjectError::SlotVersion(version) => {
+                                format!("unknown schema slot version {version}")
+                            }
+                            InjectError::TooLarge(len, capacity) => {
+                                format!("the schema has {len} bytes, the buffer {capacity}")
+                            }
+                        },
+                    )
+                })?;
+                std::fs::write(&target, injected)?;
+            }
+            command::wasm_strip(&target, &project_root)?;
+
+            let mut extra_files = self.manifests(&group.host_crate.root);
+            extra_files.push(target);
+            if let Some(schema) = find_contract_schema(&project_root, &contract.struct_name()) {
+                extra_files.push(schema);
+            }
+            fingerprint::record_or_warn(
+                &self.wasm_fingerprint_path(target_dir, contract),
+                &paths::dep_info_path_in_target_dir(target_dir, &build_contract),
+                &extra_files,
+                inputs(contract),
+            );
+        }
+        Ok(())
+    }
+
+    /// `<defining crate>::<Struct>`, the name a split build exports a contract's functions
+    /// under.
+    fn qualified(&self, contract: &Contract) -> String {
+        format!(
+            "{}::{}",
+            contract.defining_crate(self.project).replace('-', "_"),
+            contract.struct_name()
+        )
+    }
+
+    /// The error for a contract the build exported nothing of.
+    fn not_linked(&self, contract: &Contract, host_crate_name: &str) -> Error {
+        match contract.source(self.project) {
+            ContractSource::Dependency(dependency) => Error::DependencyNotLinked(
+                contract.fqn.clone(),
+                dependency,
+                host_crate_name.to_string(),
+            ),
+            _ => Error::WasmWithoutEntryPoints(contract.fqn.clone()),
+        }
+    }
+
+    fn wasm_fingerprint_path(&self, target_dir: &Path, contract: &Contract) -> PathBuf {
+        fingerprint::path(
+            target_dir,
+            &self.project.project_root(),
+            &contract.struct_name(),
+            fingerprint::Output::Wasm,
+        )
     }
 
     /// Builds, saves and optimizes the wasm file of every selected contract whose wasm is not up

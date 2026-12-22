@@ -5,6 +5,21 @@ Changelog for `cargo-odra`.
 ## [Unreleased]
 
 ### Added
+- Split builds for Odra 3 (odradev/odra#953). With Odra 3 (the version of `odra` in `Cargo.lock`, or
+  `ODRA_BUILD_PROTOCOL=3` in the environment), `cargo odra build` builds each crate once for all its
+  contracts (`ODRA_BUILD_PROTOCOL=3`, the contracts listed per crate in `ODRA_MODULE__<crate>`), cuts
+  one wasm per contract out of it by its `__odra__<crate>::<Struct>__<fn>` exports, runs wasm-opt
+  (which removes the other contracts' code), writes the contract's schema into the buffer the build
+  reserved (`ODRA_SCHEMA_CAPACITY`, the largest schema rounded up to 4 KiB) and runs wasm-strip.
+  `cargo odra schema` runs the schema binary once per crate (`odra::write_contract_schemas!()`).
+  On the `examples` of Odra (58 contracts, 6 CPUs), schemas and wasm: 262 s from scratch and 30 s after a
+  one-line edit, against 812 s and 460 s per contract with `--jobs 4`. A factory's `child = "<crate>::<Child>"` in
+  `Odra.toml` is built along and its entry points, except `call`, are kept in the factory's wasm.
+  Older Odra releases are built per contract as before (`ODRA_BUILD_PROTOCOL=2` forces it). New
+  errors: a `bin/build_schema.rs` without `odra::write_contract_schemas!()` (65), an Odra that does
+  not know protocol 3 (66), a child export that clashes with the factory's (67), a schema that
+  cannot be written into its wasm (68), and wasm-opt without a readable version (69); a split build
+  needs binaryen 121 or newer. `--jobs` has no effect on a split build.
 - `cargo odra cli [args]`: runs the project's command line tool, the binary built from `cli.rs`
   (`<project>_cli`, or the `cli` member of a workspace project), from the project root with the
   arguments as they are, and exits with its exit code (#128). No name to look up; `--` is
