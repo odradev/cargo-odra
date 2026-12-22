@@ -20,6 +20,7 @@ use crate::{
         ODRA_BUILD_PROTOCOL_ENV_KEY,
         ODRA_CRATE_MODULE_ENV_PREFIX,
         ODRA_MODULE_ENV_KEY,
+        ODRA_SPLIT_BUILD_PROTOCOL,
     },
     errors::Error,
     log,
@@ -177,6 +178,19 @@ impl WasmOptFlags {
     /// reaches from the exports (odradev/cargo-odra#139). It does not optimize the code that is
     /// left, so the gas of calls stays as it was; the wasm gets smaller, and with it the cost of
     /// the deploy (`Erc20` of odra-modules: 277 KB to 215 KB, 267.5 to 178 CSPR).
+    /// Fails unless wasm-opt is known to be recent enough for a split build: there every wasm
+    /// starts as the whole crate, and wasm-opt is what removes the other contracts' code, so a
+    /// wasm-opt that cannot run the passes is not left to fail or to do half the job.
+    pub fn check_split_support(&self) -> Result<(), Error> {
+        match self.version {
+            None => Err(Error::WasmoptVersionUnknown(MIN_BINARYEN_VERSION)),
+            Some(version) if version < MIN_BINARYEN_VERSION => {
+                Err(Error::WasmoptTooOld(version, MIN_BINARYEN_VERSION))
+            }
+            Some(_) => Ok(()),
+        }
+    }
+
     fn args(&self) -> Vec<&'static str> {
         let mut args = vec!["--signext-lowering"];
         if self.needs_bulk_memory {
@@ -194,22 +208,30 @@ pub fn process_wasm(
     flags: &WasmOptFlags,
 ) -> Result<(), Error> {
     let wasm = paths::wasm_path_in_wasm_dir(contract_name, project_root);
+    wasm_opt(&wasm, project_root, flags)?;
+    wasm_strip(&wasm, project_root)
+}
 
+/// Runs wasm-opt with `flags` on the wasm file at `wasm`, in place.
+pub fn wasm_opt(wasm: &Path, project_root: &Path, flags: &WasmOptFlags) -> Result<(), Error> {
     let status = Command::new("wasm-opt")
         .current_dir(project_root)
         .args(flags.args())
-        .arg(&wasm)
+        .arg(wasm)
         .arg("-o")
-        .arg(&wasm)
+        .arg(wasm)
         .status();
     match status {
-        Ok(status) if status.success() => {}
-        _ => return Err(Error::WasmoptDidNotFinish),
+        Ok(status) if status.success() => Ok(()),
+        _ => Err(Error::WasmoptDidNotFinish),
     }
+}
 
+/// Runs wasm-strip on the wasm file at `wasm`, in place.
+pub fn wasm_strip(wasm: &Path, project_root: &Path) -> Result<(), Error> {
     let command = Command::new("wasm-strip")
         .current_dir(project_root)
-        .arg(&wasm)
+        .arg(wasm)
         .status();
     match command {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -364,6 +386,68 @@ pub fn cargo_generate_schema_files(
     }
     cargo_checked(&current_dir, "run", params, &module_env(odra_module), false)
         .unwrap_or_else(|error| error.print_and_die());
+}
+
+/// The environment of a split build (`ODRA_BUILD_PROTOCOL=3`): for every crate that defines
+/// contracts, `ODRA_MODULE__<crate>` lists them, `Erc20,Cep18`. `modules` maps a crate name to
+/// its contracts' struct names.
+pub fn split_env(
+    modules: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+) -> Vec<(String, String)> {
+    let mut env = vec![(
+        ODRA_BUILD_PROTOCOL_ENV_KEY.to_string(),
+        ODRA_SPLIT_BUILD_PROTOCOL.to_string(),
+    )];
+    for (crate_name, structs) in modules {
+        env.push((
+            format!(
+                "{ODRA_CRATE_MODULE_ENV_PREFIX}{}",
+                crate_name.replace('-', "_")
+            ),
+            structs.iter().cloned().collect::<Vec<_>>().join(","),
+        ));
+    }
+    env
+}
+
+/// Builds the wasm of every contract of `host_crate` at once (a split build), with the
+/// environment `env` from [split_env] plus the schema capacity.
+pub fn cargo_build_split_wasm(
+    current_dir: &Path,
+    host_crate: &HostCrate,
+    is_workspace: bool,
+    env: &[(String, String)],
+) -> Result<(), Error> {
+    let build_contract = format!("{}_build_contract", host_crate.name);
+    let mut params = vec![
+        "--target",
+        "wasm32-unknown-unknown",
+        "--bin",
+        &build_contract,
+        "--release",
+    ];
+    if is_workspace {
+        params.push("--package");
+        params.push(&host_crate.package);
+    }
+    cargo_checked(current_dir, "build", params, env, false)
+}
+
+/// Runs the schema binary of `host_crate` once for all its contracts (a split build), with the
+/// environment `env` from [split_env]; `odra::write_contract_schemas!()` writes every schema.
+pub fn cargo_generate_split_schema_files(
+    current_dir: &Path,
+    host_crate: &HostCrate,
+    is_workspace: bool,
+    env: &[(String, String)],
+) -> Result<(), Error> {
+    let gen_schema = format!("{}_build_schema", host_crate.name.replace('-', "_"));
+    let mut params = vec!["--bin", &gen_schema];
+    if is_workspace {
+        params.push("--package");
+        params.push(&host_crate.package);
+    }
+    cargo_checked(current_dir, "run", params, env, false)
 }
 
 /// Runs cargo test.

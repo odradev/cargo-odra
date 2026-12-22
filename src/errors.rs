@@ -189,6 +189,21 @@ pub enum Error {
     Nctl(String),
     #[error("{0} required tool(s) missing or too old, see above.")]
     DoctorFoundProblems(usize),
+
+    #[error("{0} does not write the schemas of a split build (Odra 3).\nOdra 3 builds every contract of a crate at once, and its `bin/build_schema.rs` writes all their schemas in one run. Replace the binary's body with:\n\n    odra::link_contract_crates!();\n\n    #[cfg(not(target_arch = \"wasm32\"))]\n    fn main() {{\n        odra::write_contract_schemas!();\n    }}\n\n    #[cfg(target_arch = \"wasm32\")]\n    fn main() {{}}\n\nkeeping its `use <your crate>;`. To build per contract instead, set ODRA_BUILD_PROTOCOL=2.")]
+    SchemaBinaryNotSplit(String),
+
+    #[error("The wasm of crate {0} exports no contract under a `__odra__` name, so it cannot be split: the Odra it is built with does not know ODRA_BUILD_PROTOCOL=3.\nSplit builds need Odra 3. Unset ODRA_BUILD_PROTOCOL (cargo odra then picks the protocol from the Odra version in Cargo.lock), or set it to 2.")]
+    NotASplitBuild(String),
+
+    #[error("The child {1} of factory {0} exports `{2}` too, which the factory already exports; rename one of them.")]
+    ChildExportClash(String, String, String),
+
+    #[error("Could not write the schema of {0} into its wasm: {1}")]
+    SchemaInjectionFailed(String, String),
+
+    #[error("wasm-opt reports no version; a split build (Odra 3) needs binaryen {0} or newer, as it relies on wasm-opt to remove the other contracts' code from every wasm. Check `wasm-opt --version`.")]
+    WasmoptVersionUnknown(u32),
 }
 
 impl Error {
@@ -256,6 +271,11 @@ impl Error {
             Error::InvalidContractsFile(_) => 62,
             Error::Nctl(_) => 63,
             Error::DoctorFoundProblems(_) => 64,
+            Error::SchemaBinaryNotSplit(_) => 65,
+            Error::NotASplitBuild(_) => 66,
+            Error::ChildExportClash(_, _, _) => 67,
+            Error::SchemaInjectionFailed(_, _) => 68,
+            Error::WasmoptVersionUnknown(_) => 69,
         }
     }
 

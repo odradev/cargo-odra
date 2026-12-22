@@ -16,6 +16,8 @@ mod log;
 mod odra_toml;
 mod paths;
 mod project;
+mod protocol;
+mod split;
 mod template;
 mod utils;
 mod wasm;
